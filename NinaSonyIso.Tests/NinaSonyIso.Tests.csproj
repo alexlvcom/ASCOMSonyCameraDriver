@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NinaDirectory Condition="'$(NinaDirectory)' == ''">$(ProgramW6432)\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NinaDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NinaSonyIso\NinaSonyIso.csproj" />
+    <Reference Include="NINA.Core"><HintPath>$(NinaDirectory)\NINA.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.Equipment"><HintPath>$(NinaDirectory)\NINA.Equipment.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.Profile"><HintPath>$(NinaDirectory)\NINA.Profile.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.Image"><HintPath>$(NinaDirectory)\NINA.Image.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Nito.AsyncEx.Coordination"><HintPath>$(NinaDirectory)\Nito.AsyncEx.Coordination.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.Plugin"><HintPath>$(NinaDirectory)\NINA.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ASCOM.Common"><HintPath>$(NinaDirectory)\ASCOM.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ASCOM.Alpaca"><HintPath>$(NinaDirectory)\ASCOM.Alpaca.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(NinaDirectory)\CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="System.ComponentModel.Composition"><HintPath>$(NinaDirectory)\System.ComponentModel.Composition.dll</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="System.Text.Json" Version="9.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

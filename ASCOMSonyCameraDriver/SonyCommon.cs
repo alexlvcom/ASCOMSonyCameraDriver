@@ -30,6 +30,7 @@ namespace ASCOM.SonyMirrorless
         public const short OUTPUTFORMAT_RGB = (short)IMAGEMODE_RGB;
         public const short OUTPUTFORMAT_BGR = OUTPUTFORMAT_RGB | 0x1000;
         public const short OUTPUTFORMAT_RGGB = (short)IMAGEMODE_RAW;
+        public const short OUTPUTFORMAT_JPEG = (short)IMAGEMODE_JPEG;
 
         public const UInt16 PROPERTY_ISO = 0xd21e;
         public const UInt16 PROPERTY_ISO_OPTIONS = 0xfffe;
@@ -81,6 +82,9 @@ namespace ASCOM.SonyMirrorless
             public UInt32 Width;
             public UInt32 Height;
             public UInt32 Flags;
+            // SonyMTPCamera 1.0.1.x / upstream workerThread ABI.
+            public UInt32 MetaDataSize;
+            public IntPtr MetaData;
             public Double ExposureTime;
         }
 
@@ -157,9 +161,6 @@ namespace ASCOM.SonyMirrorless
 
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetCameraInfo(UInt32 hDevice, ref CameraInfo Data, UInt32 Flags);
-
-        [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
-        protected static extern UInt32 RefreshPropertyList(UInt32 hCamers);
 
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetPropertyList(UInt32 hCamera, IntPtr list, ref UInt32 listSize);

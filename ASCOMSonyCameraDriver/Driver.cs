@@ -124,6 +124,7 @@ namespace ASCOM.SonyMirrorless
         /// </summary>
         public Camera()
         {
+            DiagnosticLog.Write("Driver loading version=" + typeof(Camera).Assembly.FullName + " is64Bit=" + Environment.Is64BitProcess);
             tl = new TraceLogger("", "SonyMirrorless");
 
             ReadProfile(); // Read device configuration from the ASCOM Profile store
@@ -156,9 +157,16 @@ namespace ASCOM.SonyMirrorless
             //                System.Windows.Forms.MessageBox.Show("Camera is currently connected.  Some options are only available when not connected, these will be disabled.");
             LogMessage("SetupDialog", "[in]");
 
+            // Capture the caller before camera enumeration or dialog construction
+            // can change the active window. NINA calls us from a worker thread.
+            var owner = SetupDialogForm.FindOwner();
             using (SetupDialogForm F = new SetupDialogForm(this))
             {
-                var result = F.ShowDialog();
+                F.StartPosition = owner == null
+                    ? System.Windows.Forms.FormStartPosition.CenterScreen
+                    : System.Windows.Forms.FormStartPosition.CenterParent;
+                F.ShowInTaskbar = owner == null;
+                var result = F.ShowDialog(owner);
                 if (result == System.Windows.Forms.DialogResult.OK)
                 {
                     WriteProfile(); // Persist device configuration values to the ASCOM Profile store
@@ -179,13 +187,23 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                tl.LogMessage("SupportedActions Get", "Returning empty arraylist");
-                return new ArrayList();
+                return new ArrayList { "Sony.GetLastJpeg" };
             }
         }
 
         public string Action(string actionName, string actionParameters)
         {
+            if (String.Equals(actionName, "Sony.GetLastJpeg", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetLastJpeg", true))
+                {
+                    CheckConnected("GetLastJpeg");
+                    SonyImage image = camera.LastImage;
+                    if (image == null || image.Status != SonyImage.ImageStatus.Ready || image.OriginalJpeg == null)
+                        throw new ASCOM.InvalidOperationException("The last completed exposure is not a JPEG image.");
+                    return Convert.ToBase64String(image.OriginalJpeg);
+                }
+            }
             LogMessage("", "Action {0}, parameters {1} not implemented", actionName, actionParameters);
             throw new ASCOM.ActionNotImplementedException("Action " + actionName + " is not implemented by this driver");
         }
@@ -290,14 +308,20 @@ namespace ASCOM.SonyMirrorless
 
                                     switch (defaultReadoutMode)
                                     {
-                                        case 0:
+                                        case SonyCommon.OUTPUTFORMAT_RGB:
+                                        case SonyCommon.OUTPUTFORMAT_BGR:
                                             camera.OutputMode = SonyCamera.ImageMode.RGB;
                                             break;
 
-                                        case 1:
+                                        case SonyCommon.OUTPUTFORMAT_RGGB:
                                             camera.OutputMode = SonyCamera.ImageMode.RGGB;
                                             break;
+                                        case SonyCommon.OUTPUTFORMAT_JPEG:
+                                            camera.OutputMode = SonyCamera.ImageMode.JPEG;
+                                            break;
                                     }
+                                    cameraNumX = (int)camera.Mode.ImageWidthPixels;
+                                    cameraNumY = (int)camera.Mode.ImageHeightPixels;
 
                                     camera.BulbMode = BulbModeEnable;
                                     camera.BulbModeTime = BulbModeTime;
@@ -516,7 +540,7 @@ namespace ASCOM.SonyMirrorless
             {
                 using (new SerializedAccess(this, "get_CameraXSize", true))
                 {
-                    int x = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageWidthPixels : camera.Info.ImageWidthCroppedPixels);
+                    int x = (int)(camera.OutputMode == SonyCamera.ImageMode.JPEG ? camera.Mode.ImageWidthPixels : camera.Info.CropMode == 0 ? camera.Info.ImageWidthPixels : camera.Info.ImageWidthCroppedPixels);
                     tl.LogMessage("CameraXSize Get", x.ToString());
 
                     return x;
@@ -530,7 +554,7 @@ namespace ASCOM.SonyMirrorless
             {
                 using (new SerializedAccess(this, "get_CameraYSize", true))
                 {
-                    int y = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageHeightPixels : camera.Info.ImageHeightCroppedPixels);
+                    int y = (int)(camera.OutputMode == SonyCamera.ImageMode.JPEG ? camera.Mode.ImageHeightPixels : camera.Info.CropMode == 0 ? camera.Info.ImageHeightPixels : camera.Info.ImageHeightCroppedPixels);
                     tl.LogMessage("CameraYSize Get", y.ToString());
 
                     return y;
@@ -896,7 +920,7 @@ namespace ASCOM.SonyMirrorless
                 {
                     object result = null;
 
-                    if (camera.LastImage.Status != SonyImage.ImageStatus.Ready)
+                    if (camera.LastImage == null || camera.LastImage.Status != SonyImage.ImageStatus.Ready)
                     {
                         tl.LogMessage("ImageArray Get", "Throwing InvalidOperationException because of a call to ImageArray before the first image has been taken!");
                         throw new ASCOM.InvalidOperationException("Call to ImageArray before the first image has been taken!");
@@ -913,23 +937,24 @@ namespace ASCOM.SonyMirrorless
                     switch (image.m_info.ImageMode)
                     {
                         case 1:
-                            tl.LogMessage("BAYER info", String.Format("Dimensions = {0}, {1} x {2}", SonyImage.BAYER.Rank, SonyImage.BAYER.GetLength(0), SonyImage.BAYER.GetLength(1)));
+                        case 3: // Monochrome JPEG, scaled to the RAW numeric range, without a Bayer mosaic.
+                            tl.LogMessage("BAYER info", String.Format("Dimensions = {0}, {1} x {2}", image.BAYER.Rank, image.BAYER.GetLength(0), image.BAYER.GetLength(1)));
 
-                            result = Resize(SonyImage.BAYER, SonyImage.BAYER.Rank, StartX, StartY, requestedWidth, requestedHeight);
+                            result = Resize(image.BAYER, image.BAYER.Rank, StartX, StartY, requestedWidth, requestedHeight);
                             break;
 
                         case 2:
                             if (Personality != SonyCommon.PERSONALITY_NINA)
                             {
-                                tl.LogMessage("RGB info", String.Format("Dimensions = {0}, {1} x {2} x {3}", SonyImage.RGB.Rank, SonyImage.RGB.GetLength(0), SonyImage.RGB.GetLength(1), SonyImage.RGB.GetLength(2)));
+                                tl.LogMessage("RGB info", String.Format("Dimensions = {0}, {1} x {2} x {3}", image.RGB.Rank, image.RGB.GetLength(0), image.RGB.GetLength(1), image.RGB.GetLength(2)));
 
-                                result = Resize(SonyImage.RGB, SonyImage.RGB.Rank, StartX, StartY, requestedWidth, requestedHeight);
+                                result = Resize(image.RGB, image.RGB.Rank, StartX, StartY, requestedWidth, requestedHeight);
                             }
                             else
                             {
-                                tl.LogMessage("RGB info as MONO", String.Format("Dimensions = {0}, {1} x {2}", SonyImage.BAYER.Rank, SonyImage.BAYER.GetLength(0), SonyImage.BAYER.GetLength(1)));
+                                tl.LogMessage("RGB info as MONO", String.Format("Dimensions = {0}, {1} x {2}", image.BAYER.Rank, image.BAYER.GetLength(0), image.BAYER.GetLength(1)));
 
-                                result = Resize(SonyImage.BAYER, SonyImage.BAYER.Rank, StartX, StartY, requestedWidth, requestedHeight);
+                                result = Resize(image.BAYER, image.BAYER.Rank, StartX, StartY, requestedWidth, requestedHeight);
                             }
                             break;
 
@@ -942,7 +967,7 @@ namespace ASCOM.SonyMirrorless
 /*                    using (var stream = new FileStream("c:\\users\\dougf\\test.bin", FileMode.Create, FileAccess.Write, FileShare.None))
                     using (var writer = new BinaryWriter(stream))
                     {
-                        int[,] b = SonyImage.BAYER;
+                        int[,] b = image.BAYER;
                         for (int y = 0; y < b.GetLength(1); y+=2)
                         {
                             for (int x = 0; x < b.GetLength(0); x+=2)
@@ -963,7 +988,7 @@ namespace ASCOM.SonyMirrorless
             {
                 using (new SerializedAccess(this, "get_ImageArrayVariant", true))
                 {
-                    if (camera.LastImage.Status != SonyImage.ImageStatus.Ready)
+                    if (camera.LastImage == null || camera.LastImage.Status != SonyImage.ImageStatus.Ready)
                     {
                         tl.LogMessage("ImageArrayVariant Get", "Throwing InvalidOperationException because of a call to ImageArrayVariant before the first image has been taken!");
                         throw new ASCOM.InvalidOperationException("Call to ImageArrayVariant before the first image has been taken!");
@@ -1009,7 +1034,7 @@ namespace ASCOM.SonyMirrorless
             {
                 using (new SerializedAccess(this, "get_LastExposureDuration", true))
                 {
-                    if (camera.LastImage.Status != SonyImage.ImageStatus.Ready)
+                    if (camera.LastImage == null || camera.LastImage.Status != SonyImage.ImageStatus.Ready)
                     {
                         tl.LogMessage("LastExposureDuration Get", "Throwing InvalidOperationException because of a call to LastExposureDuration before the first image has been taken!");
                         throw new ASCOM.InvalidOperationException("Call to LastExposureDuration before the first image has been taken!");
@@ -1029,7 +1054,7 @@ namespace ASCOM.SonyMirrorless
             {
                 using (new SerializedAccess(this, "get_LastExposureStartTime", true))
                 {
-                    if (camera.LastImage.Status != SonyImage.ImageStatus.Ready)
+                    if (camera.LastImage == null || camera.LastImage.Status != SonyImage.ImageStatus.Ready)
                     {
                         tl.LogMessage("LastExposureStartTime Get", "Throwing InvalidOperationException because of a call to LastExposureStartTime before the first image has been taken!");
                         throw new ASCOM.InvalidOperationException("Call to LastExposureStartTime before the first image has been taken!");
@@ -1200,14 +1225,14 @@ namespace ASCOM.SonyMirrorless
                 {
                     tl.LogMessage("ReadoutMode Get", camera.OutputMode.ToString());
 
-                    return (short)(camera.OutputMode - 1);
+                    return (short)(camera.PreviewMode ? 2 : camera.OutputMode == SonyCamera.ImageMode.JPEG ? 1 : 0);
                 }
             }
             set
             {
                 using (new SerializedAccess(this, "set_ReadoutMode", true))
                 {
-                    if (ReadoutModes.Count > value)
+                    if (value >= 0 && ReadoutModes.Count > value)
                     {
                         tl.LogMessage("ReadoutMode Set", value.ToString());
 
@@ -1215,12 +1240,22 @@ namespace ASCOM.SonyMirrorless
                         {
                             case 0:
                                 camera.PreviewMode = false;
+                                camera.OutputMode = Personality != SonyCommon.PERSONALITY_NINA &&
+                                    (defaultReadoutMode == SonyCommon.OUTPUTFORMAT_RGB || defaultReadoutMode == SonyCommon.OUTPUTFORMAT_BGR)
+                                    ? SonyCamera.ImageMode.RGB : SonyCamera.ImageMode.RGGB;
                                 break;
 
                             case 1:
+                                camera.PreviewMode = false;
+                                camera.OutputMode = SonyCamera.ImageMode.JPEG;
+                                break;
+
+                            case 2:
                                 camera.PreviewMode = true;
                                 break;
                         }
+                        cameraNumX = (int)camera.Mode.ImageWidthPixels;
+                        cameraNumY = (int)camera.Mode.ImageHeightPixels;
                     }
                     else
                     {
@@ -1238,7 +1273,10 @@ namespace ASCOM.SonyMirrorless
                 {
                     ArrayList modes = new ArrayList();
 
-                    modes.Add(String.Format("Full Resolution ({0} x {1})", camera.Resolutions.ImageWidthPixels, camera.Resolutions.ImageHeightPixels));
+                    modes.Add(Personality != SonyCommon.PERSONALITY_NINA &&
+                        (defaultReadoutMode == SonyCommon.OUTPUTFORMAT_RGB || defaultReadoutMode == SonyCommon.OUTPUTFORMAT_BGR)
+                        ? "Processed RGB - Full resolution" : "RAW - Science frames");
+                    modes.Add("JPEG - Test frames (Full size, Mono)");
 
                     if (camera.HasLiveView)
                     {
@@ -1278,7 +1316,11 @@ namespace ASCOM.SonyMirrorless
                 {
                     SensorType type;
 
-                    if (Personality == SonyCommon.PERSONALITY_NINA)
+                    if (camera.OutputMode == SonyCamera.ImageMode.JPEG)
+                    {
+                        type = SensorType.Monochrome;
+                    }
+                    else if (Personality == SonyCommon.PERSONALITY_NINA)
                     {
                         type = camera.PreviewMode ? SensorType.Monochrome : SensorType.RGGB;
                     }
@@ -1338,7 +1380,7 @@ namespace ASCOM.SonyMirrorless
 
                 tl.LogMessage("StartExposure", String.Format("Duration={0}, Light={1}", Duration.ToString(), Light.ToString()));
 
-                camera.StartCapture(Duration, Personality, defaultReadoutMode);
+                camera.StartCapture(Duration, Personality, camera.OutputMode == SonyCamera.ImageMode.JPEG ? SonyCommon.OUTPUTFORMAT_JPEG : camera.OutputMode == SonyCamera.ImageMode.RGGB ? SonyCommon.OUTPUTFORMAT_RGGB : defaultReadoutMode);
             }
         }
 

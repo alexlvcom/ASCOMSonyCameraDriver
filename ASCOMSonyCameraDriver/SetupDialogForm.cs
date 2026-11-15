@@ -18,6 +18,53 @@ namespace ASCOM.SonyMirrorless
         internal bool InInit = false;
         internal Camera ascomCamera;
 
+        private sealed class DialogOwner : IWin32Window
+        {
+            public IntPtr Handle { get; private set; }
+            public DialogOwner(IntPtr handle) { Handle = handle; }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindowVisible(IntPtr window);
+
+        internal static IWin32Window FindOwner()
+        {
+            using (Process process = Process.GetCurrentProcess())
+            {
+                IntPtr window = GetForegroundWindow();
+                uint processId;
+                GetWindowThreadProcessId(window, out processId);
+                // Never attach setup to an unrelated application that happens
+                // to be active. Keep ownership within the ASCOM client process.
+                if (processId != (uint)process.Id)
+                    window = process.MainWindowHandle;
+                if (window != IntPtr.Zero)
+                    window = GetAncestor(window, 2); // GA_ROOT: top-level caller
+                if (window == IntPtr.Zero || !IsWindowVisible(window))
+                    return null;
+                DiagnosticLog.Write("SetupDialog owner=" + window.ToInt64());
+                return new DialogOwner(window);
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            BringToFront();
+            Activate();
+            DiagnosticLog.Write("SetupDialog shown handle=" + Handle.ToInt64());
+        }
+
         public SetupDialogForm(Camera ascomCamera)
         {
             InitializeComponent();
@@ -26,10 +73,22 @@ namespace ASCOM.SonyMirrorless
 
             // Initialise current values of user settings from the ASCOM Profile
             InitUI();
+            var jpegHelp = new Label();
+            jpegHelp.AutoSize = false;
+            jpegHelp.Location = new Point(16, 170);
+            jpegHelp.Size = new Size(cameraPersonalityTab.ClientSize.Width - 32, 110);
+            jpegHelp.Text = "In N.I.N.A.: select JPEG for snapshots and RAW for sequences.\r\nThe driver switches the camera format and restores it after download.\r\nUse JPEG size L. JPEG is 8-bit source data scaled to the RAW numeric range.";
+            cameraPersonalityTab.Controls.Add(jpegHelp);
         }
 
         private void cmdOK_Click(object sender, EventArgs e) // OK button event handler
         {
+            if (Camera.camera != null && Camera.camera.Connected && (short)comboBoxOutputFormat.SelectedValue != Camera.defaultReadoutMode)
+            {
+                MessageBox.Show("Disconnect the camera before changing the image output format.", "Sony Mirrorless");
+                DialogResult = DialogResult.None;
+                return;
+            }
             // Place any validation constraint checks here
             // Update the state variables with results from the dialogue
             Camera.deviceId = (string)comboBoxCamera.SelectedItem;
@@ -214,10 +273,10 @@ namespace ASCOM.SonyMirrorless
                     break;
 
                 case SonyCommon.PERSONALITY_NINA:
-                    // NINA only supports RGGB, so we need to preset format and disable liveview
+                    // NINA selects RAW/JPEG readout per capture; this is the initial default.
                     PopulateOutputFormats();
-                    comboBoxOutputFormat.SelectedValue = SonyCommon.OUTPUTFORMAT_RGGB;
-                    comboBoxOutputFormat.Enabled = false;
+                    comboBoxOutputFormat.SelectedValue = currentOutputFormat == SonyCommon.OUTPUTFORMAT_JPEG ? SonyCommon.OUTPUTFORMAT_JPEG : SonyCommon.OUTPUTFORMAT_RGGB;
+                    comboBoxOutputFormat.Enabled = true;
                     checkBoxUseLiveview.Enabled = false;
                     checkBoxUseLiveview.Checked = false;
                     break;
@@ -246,6 +305,7 @@ namespace ASCOM.SonyMirrorless
             Dictionary<short, string> outputFormats = new Dictionary<short, string>();
 
             outputFormats.Add(SonyCommon.OUTPUTFORMAT_RGGB, "RAW/RGGB (Unprocessed)");
+            outputFormats.Add(SonyCommon.OUTPUTFORMAT_JPEG, "JPEG Preview (Full size, Mono)");
 
             switch ((int)comboBoxPersonality.SelectedValue)
             {

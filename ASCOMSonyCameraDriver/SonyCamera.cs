@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections;
 using System.Linq;
@@ -24,11 +24,48 @@ namespace ASCOM.SonyMirrorless
         internal short m_bulbModeTime = 1;
         internal short m_desiredGain = -1;
         private ArrayList m_gains = new ArrayList();
+        private uint? m_restoreFormat;
+        internal int PixelMaxADU { get { return (1 << (int)m_info.BitsPerPixel) - 1; } }
+
+        private uint ReadFileFormat()
+        {
+            PropertyValue value = new PropertyValue();
+            uint result = GetSinglePropertyValue(m_handle, 0xd253, ref value);
+            if (result != ERROR_SUCCESS)
+                throw new ASCOM.DriverException("Automatic RAW/JPEG switching requires the updated SonyMTPCamera native library and a supported Sony camera.");
+            return value.Value;
+        }
+
+        private void SetFileFormat(uint format)
+        {
+            if (ReadFileFormat() == format) return;
+            uint result = SetPropertyValue(m_handle, 0xd253, format);
+            if (result != ERROR_SUCCESS)
+                throw new ASCOM.DriverException(String.Format("Unable to set camera file format: 0x{0:X8}", result));
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                System.Threading.Thread.Sleep(100);
+                if (ReadFileFormat() == format)
+                {
+                    DiagnosticLog.Write("Camera file format verified=" + format);
+                    return;
+                }
+            }
+            throw new ASCOM.DriverException("The camera did not accept the requested RAW/JPEG format. Exposure was not started.");
+        }
+
+        private void RestoreFileFormat()
+        {
+            if (!m_restoreFormat.HasValue) return;
+            SetFileFormat(m_restoreFormat.Value);
+            m_restoreFormat = null;
+        }
 
         public enum ImageMode
         {
             RGB = (int)IMAGEMODE_RGB,
             RGGB = (int)IMAGEMODE_RAW,
+            JPEG = (int)IMAGEMODE_JPEG,
         }
 
         public class CaptureMode
@@ -75,9 +112,14 @@ namespace ASCOM.SonyMirrorless
                 }
                 else
                 {
-                    if (m_handle != 1)
+                    if (m_handle != INVALID_HANDLE_VALUE)
                     {
-                        CloseDevice(m_handle);
+                        try
+                        {
+                            StopCapture();
+                            RestoreFileFormat();
+                        }
+                        finally { CloseDevice(m_handle); m_handle = INVALID_HANDLE_VALUE; }
                     }
 
                     m_handle = INVALID_HANDLE_VALUE;
@@ -141,6 +183,9 @@ namespace ASCOM.SonyMirrorless
                         case SonyImage.ImageStatus.Reading:
                             return CameraStates.cameraReading;
 
+                        case SonyImage.ImageStatus.Failed:
+                            return CameraStates.cameraError;
+
                         default:
                             return CameraStates.cameraIdle;
                     }
@@ -154,6 +199,7 @@ namespace ASCOM.SonyMirrorless
 
         public SonyImage StartCapture(double duration, int personality, short readoutMode)
         {
+            DiagnosticLog.Write(String.Format("StartCapture model={0} handle={1} seconds={2} preview={3} mode={4} gainIndex={5} bulb={6}", Model, m_handle, duration, Mode.Preview, m_outputMode, m_desiredGain, m_bulbMode));
             ImageInfo info = new ImageInfo();
 
             if (m_lastImage != null)
@@ -179,24 +225,80 @@ namespace ASCOM.SonyMirrorless
             if (Mode.Preview)
             {
                 info.ImageMode = IMAGEMODE_RGB;
-                GetPreviewImage(m_handle, ref info);
-                m_lastImage = new SonyImage(m_handle, info, personality, readoutMode, m_logger);
+                DiagnosticLog.Write("GetPreviewImage native call entering");
+                UInt32 result = GetPreviewImage(m_handle, ref info);
+                DiagnosticLog.Write(String.Format("GetPreviewImage returned 0x{0:X8}, status={1}", result, info.Status));
+                m_lastImage = new SonyImage(m_handle, info, personality, readoutMode, m_logger, (int)Mode.ImageWidthPixels, (int)Mode.ImageHeightPixels);
             }
             else
             {
-                if (m_bulbMode)
+                RestoreFileFormat();
+                try
                 {
-                    PropertyValue pv = new PropertyValue();
-                    SetExposureTime(m_handle, (float)(duration > m_bulbModeTime ? 0 : duration), ref pv);
+                    PropertyValue format = new PropertyValue();
+                    uint formatResult = GetSinglePropertyValue(m_handle, 0xd253, ref format);
+                    if (formatResult == ERROR_SUCCESS)
+                    {
+                        uint desired = m_outputMode == ImageMode.JPEG ? 3u : 1u;
+                        if (format.Value != desired)
+                        {
+                            m_restoreFormat = format.Value;
+                            SetFileFormat(desired);
+                        }
+                    }
+                    else if (m_outputMode == ImageMode.JPEG)
+                        throw new ASCOM.DriverException("Automatic JPEG capture requires the updated SonyMTPCamera native library and a supported Sony camera.");
+                    // Older cameras without the separate format property retain
+                    // their existing RAW capture behavior.
                 }
-
-                if (m_desiredGain != -1 && Gains.Count > 0)
+                catch { RestoreFileFormat(); throw; }
+                try
                 {
-                    SetPropertyValue(m_handle, SonyCommon.PROPERTY_ISO, UInt32.Parse((string)Gains[m_desiredGain]));
-                }
+                    if (m_bulbMode)
+                    {
+                        PropertyValue pv = new PropertyValue();
+                        bool requireBulb = duration > m_bulbModeTime;
+                        UInt32 setResult = SetExposureTime(m_handle, (float)(requireBulb ? 0 : duration), ref pv);
+                        PropertyValue actual = new PropertyValue();
+                        UInt32 readResult = GetSinglePropertyValue(m_handle, 0xd20d, ref actual);
+                        DiagnosticLog.Write(String.Format("SetExposureTime result=0x{0:X8} readResult=0x{1:X8} shutter=0x{2:X8} requireBulb={3}", setResult, readResult, actual.Value, requireBulb));
+                        if (setResult != ERROR_SUCCESS || readResult != ERROR_SUCCESS || (requireBulb && actual.Value != 0))
+                            throw new ASCOM.DriverException("Unable to set the requested exposure. Check that the camera supports BULB in its current shutter mode.");
+                    }
 
-                StartCapture(m_handle, ref info);
-                m_lastImage = new SonyImage(m_handle, info, personality, readoutMode, m_logger);
+                    if (m_desiredGain != -1 && Gains.Count > 0)
+                    {
+                        uint desiredIso = UInt32.Parse((string)Gains[m_desiredGain]);
+                        uint nativeIso = desiredIso;
+                        CameraProperty isoProperty = GetProperty(SonyCommon.PROPERTY_ISO);
+                        foreach (PropertyValueOption option in isoProperty.Options)
+                            if ((option.Value & 0x00ffffff) == desiredIso) { nativeIso = option.Value; break; }
+                        uint setIsoResult = SetPropertyValue(m_handle, SonyCommon.PROPERTY_ISO, nativeIso);
+                        bool verified = false;
+                        PropertyValue actualIso = new PropertyValue();
+                        for (int attempt = 0; setIsoResult == ERROR_SUCCESS && attempt < 20; attempt++)
+                        {
+                            uint readIsoResult = GetSinglePropertyValue(m_handle, SonyCommon.PROPERTY_ISO, ref actualIso);
+                            if (readIsoResult == ERROR_SUCCESS && (actualIso.Value & 0x00ffffff) == desiredIso) { verified = true; break; }
+                            System.Threading.Thread.Sleep(100);
+                        }
+                        DiagnosticLog.Write(String.Format("ISO requested={0} nativeValue=0x{1:X8} result=0x{2:X8} actual=0x{3:X8} verified={4}", desiredIso, nativeIso, setIsoResult, actualIso.Value, verified));
+                        if (!verified) throw new ASCOM.DriverException("The camera did not accept the requested ISO. Exposure was not started.");
+                    }
+
+                    DiagnosticLog.Write("StartCapture native call entering");
+                    UInt32 result = StartCapture(m_handle, ref info);
+                    DiagnosticLog.Write(String.Format("StartCapture returned 0x{0:X8}, status={1}", result, info.Status));
+                    if (result != ERROR_SUCCESS)
+                        throw new ASCOM.DriverException(String.Format("Native StartCapture failed: 0x{0:X8}", result));
+                    m_lastImage = new SonyImage(m_handle, info, personality, readoutMode, m_logger, (int)Mode.ImageWidthPixels, (int)Mode.ImageHeightPixels, PixelMaxADU);
+                }
+                catch
+                {
+                    try { RestoreFileFormat(); }
+                    catch (Exception restoreError) { DiagnosticLog.Write("Format restoration failed after capture error: " + restoreError); }
+                    throw;
+                }
             }
 
             return m_lastImage;
@@ -206,8 +308,12 @@ namespace ASCOM.SonyMirrorless
         {
             if (m_lastImage != null && m_lastImage.Status == SonyImage.ImageStatus.Capturing)
             {
-                CancelCapture(m_handle, ref m_lastImage.m_info);
+                uint result = CancelCapture(m_handle, ref m_lastImage.m_info);
+                if (result != ERROR_SUCCESS)
+                    throw new ASCOM.DriverException(String.Format("Native CancelCapture failed: 0x{0:X8}", result));
+                m_lastImage.Status = SonyImage.ImageStatus.Cancelled;
             }
+            RestoreFileFormat();
         }
 
         public CameraInfo Resolutions
@@ -232,7 +338,15 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                return m_lastImage != null && m_lastImage.Status == SonyImage.ImageStatus.Ready;
+                if (m_lastImage == null) return false;
+                SonyImage.ImageStatus status;
+                try { status = m_lastImage.Status; }
+                catch { RestoreFileFormat(); throw; }
+                if (status == SonyImage.ImageStatus.Ready || status == SonyImage.ImageStatus.Failed || status == SonyImage.ImageStatus.Cancelled)
+                    RestoreFileFormat();
+                if (status == SonyImage.ImageStatus.Failed)
+                    throw new ASCOM.DriverException("Camera capture failed. Check that the camera file format matches the driver's RAW or JPEG Preview setting.");
+                return status == SonyImage.ImageStatus.Ready;
             }
         }
 
@@ -283,8 +397,7 @@ namespace ASCOM.SonyMirrorless
 
                     if (!Mode.Preview)
                     {
-                        Mode.ImageWidthPixels = m_info.CropMode == 0 ? m_resolutions.ImageWidthPixels : m_resolutions.ImageWidthCroppedPixels;
-                        Mode.ImageHeightPixels = m_info.CropMode == 0 ? m_resolutions.ImageHeightPixels : m_resolutions.ImageHeightCroppedPixels;
+                        OutputMode = m_outputMode;
                     }
                     else
                     {
@@ -312,7 +425,17 @@ namespace ASCOM.SonyMirrorless
 
             set
             {
+                if (m_outputMode != value && m_lastImage != null)
+                {
+                    m_lastImage.Cleanup();
+                    m_lastImage = null;
+                }
                 m_outputMode = value;
+                if (!Mode.Preview)
+                {
+                    Mode.ImageWidthPixels = value == ImageMode.JPEG && m_info.ImageWidthCroppedPixels > 0 ? m_info.ImageWidthCroppedPixels : m_info.CropMode == 0 ? m_info.ImageWidthPixels : m_info.ImageWidthCroppedPixels;
+                    Mode.ImageHeightPixels = value == ImageMode.JPEG && m_info.ImageHeightCroppedPixels > 0 ? m_info.ImageHeightCroppedPixels : m_info.CropMode == 0 ? m_info.ImageHeightPixels : m_info.ImageHeightCroppedPixels;
+                }
             }
         }
 
@@ -346,11 +469,9 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                RefreshProperties();
-
                 CameraProperty iso = GetProperty(SonyCommon.PROPERTY_ISO);
 
-                UInt32 value = iso.CurrentValue(m_handle).Value;
+                UInt32 value = iso.CurrentValue(m_handle).Value & 0x00ffffff;
                 short index = (short)Gains.IndexOf(value.ToString());
 
                 Log(String.Format("get GainIndex: camera reports '{0}', which maps to index {1}", value, index));
@@ -441,7 +562,10 @@ namespace ASCOM.SonyMirrorless
 
         public void RefreshProperties()
         {
-            RefreshPropertyList(m_handle);
+            // Native 1.0.1.x refreshes settings on its worker thread. Individual
+            // values come from GetSinglePropertyValue; only our descriptor cache
+            // needs invalidating when the settings dialog requests a refresh.
+            m_properties.Clear();
         }
 
         private void Log(String message)

@@ -21,21 +21,30 @@ namespace ASCOM.SonyMirrorless
         public DateTime StartTime = DateTime.Now;
         private int m_personality;
         private short m_readoutMode;
+        private readonly string captureId = Guid.NewGuid().ToString("N");
+        private uint? lastNativeStatus;
+        internal int ExpectedJpegWidth;
+        internal int ExpectedJpegHeight;
+        private int jpegMaxADU;
 
         internal ImageStatus m_status = ImageStatus.Created;
 
         public int Width = 0;
         public int Height = 0;
-        public static int[,,] RGB;
-        public static int[,] BAYER;
+        public int[,,] RGB;
+        public int[,] BAYER;
+        internal byte[] OriginalJpeg;
 
-        public SonyImage(UInt32 handle, ImageInfo info, int personality, short readoutMode, TraceLogger logger)
+        public SonyImage(UInt32 handle, ImageInfo info, int personality, short readoutMode, TraceLogger logger, int expectedJpegWidth = 0, int expectedJpegHeight = 0, int jpegPixelMax = 255)
         {
             m_cameraHandle = handle;
             m_logger = logger;
             m_info = info;
             m_personality = personality;
             m_readoutMode = readoutMode;
+            ExpectedJpegWidth = expectedJpegWidth;
+            ExpectedJpegHeight = expectedJpegHeight;
+            jpegMaxADU = jpegPixelMax;
             Status = SonyImage.ImageStatus.Capturing;
 
             if (m_info.Status == STATUS_COMPLETE)
@@ -61,7 +70,19 @@ namespace ASCOM.SonyMirrorless
                     case ImageStatus.Capturing:
                         // Figure out if we've finished
                         Log("get_Status - capturing, refreshing");
-                        GetCaptureStatus(m_cameraHandle, ref m_info);
+                        DiagnosticLog.Write("capture=" + captureId + " GetCaptureStatus entering");
+                        uint result = GetCaptureStatus(m_cameraHandle, ref m_info);
+                        DiagnosticLog.Write(String.Format("capture={0} GetCaptureStatus returned=0x{1:X8} status={2}", captureId, result, m_info.Status));
+                        if (result != ERROR_SUCCESS)
+                        {
+                            m_status = ImageStatus.Failed;
+                            throw new ASCOM.DriverException(String.Format("Native GetCaptureStatus failed: 0x{0:X8}", result));
+                        }
+                        if (lastNativeStatus != m_info.Status || result != 0)
+                        {
+                            DiagnosticLog.Write(String.Format("capture={0} GetCaptureStatus result=0x{1:X8} status={2} elapsedSeconds={3:F1}", captureId, result, m_info.Status, (DateTime.Now - StartTime).TotalSeconds));
+                            lastNativeStatus = m_info.Status;
+                        }
 
                         switch (m_info.Status)
                         {
@@ -118,14 +139,39 @@ namespace ASCOM.SonyMirrorless
         {
             byte[] returndata = null;
 
+            DiagnosticLog.Write(String.Format("capture={0} processing bytes={1} width={2} height={3} mode={4} pointer={5}", captureId, m_info.ImageSize, m_info.Width, m_info.Height, m_info.ImageMode, m_info.ImageData));
             Log("Processing Image Data - in");
 
             try
             {
+                if (m_readoutMode == OUTPUTFORMAT_JPEG && (m_info.ImageMode == IMAGEMODE_JPEG || m_info.ImageMode == 0x100))
+                {
+                    if (m_info.ImageData == IntPtr.Zero || m_info.ImageSize < 4 || m_info.ImageSize > Int32.MaxValue)
+                        throw new InvalidDataException("Native capture returned invalid JPEG data.");
+                    returndata = new byte[(int)m_info.ImageSize];
+                    Marshal.Copy(m_info.ImageData, returndata, 0, returndata.Length);
+                    BAYER = JpegDecoder.Decode(returndata, ExpectedJpegWidth, ExpectedJpegHeight, jpegMaxADU);
+                    OriginalJpeg = returndata;
+                    Width = BAYER.GetLength(0);
+                    Height = BAYER.GetLength(1);
+                    m_info.Width = (uint)Width;
+                    m_info.Height = (uint)Height;
+                    m_info.ImageMode = IMAGEMODE_JPEG;
+                    DiagnosticLog.Write(String.Format("capture={0} JPEG decoded width={1} height={2} maxADU={3} sourceBits=8", captureId, Width, Height, jpegMaxADU));
+                }
+                else
+                {
                 Log(String.Format("m_info.ImageSize = {0}", m_info.ImageSize.ToString()));
                 Log(String.Format("m_info.Width     = {0}", m_info.Width.ToString()));
                 Log(String.Format("m_info.Height    = {0}", m_info.Height.ToString()));
                 Log(String.Format("m_info.ImageMode = {0}", m_info.ImageMode.ToString()));
+
+                if (m_info.ImageData == IntPtr.Zero || m_info.Width == 0 || m_info.Height == 0)
+                    throw new InvalidDataException("Native capture returned an empty image.");
+                int bytesPerPixel = m_info.ImageMode == IMAGEMODE_RAW ? 2 : m_info.ImageMode == IMAGEMODE_RGB ? 6 : 0;
+                long expected = checked((long)m_info.Width * m_info.Height * bytesPerPixel);
+                if (bytesPerPixel == 0 || expected > Int32.MaxValue || expected != m_info.ImageSize)
+                    throw new InvalidDataException(String.Format("Invalid native image layout: size={0}, expected={1}, mode={2}", m_info.ImageSize, expected, m_info.ImageMode));
 
                 int numValues = (Int32)m_info.ImageSize / sizeof(ushort);
 
@@ -218,6 +264,13 @@ namespace ASCOM.SonyMirrorless
                         }
                         break;
                 }
+                }
+            }
+            catch (Exception ex)
+            {
+                m_status = ImageStatus.Failed;
+                DiagnosticLog.Write("capture=" + captureId + " conversion failed: " + ex);
+                throw;
             }
             finally
             {
@@ -226,11 +279,18 @@ namespace ASCOM.SonyMirrorless
                 Cleanup();
             }
 
+            DiagnosticLog.Write("capture=" + captureId + " conversion complete");
             Log("Processing Image Data - out");
         }
 
         public void Cleanup()
         {
+            if (m_info.MetaData != IntPtr.Zero)
+            {
+                Marshal.FreeCoTaskMem(m_info.MetaData);
+                m_info.MetaData = IntPtr.Zero;
+                m_info.MetaDataSize = 0;
+            }
             if (m_info.ImageData != IntPtr.Zero)
             {
                 Marshal.FreeCoTaskMem(m_info.ImageData);

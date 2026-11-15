@@ -291,7 +291,7 @@ namespace ASCOM.SonyMirrorless
             "RAW/RGGB (Unprocessed)"});
             this.comboBoxOutputFormat.Location = new System.Drawing.Point(262, 72);
             this.comboBoxOutputFormat.Name = "comboBoxOutputFormat";
-            this.comboBoxOutputFormat.Size = new System.Drawing.Size(267, 33);
+            this.comboBoxOutputFormat.Size = new System.Drawing.Size(600, 33);
             this.comboBoxOutputFormat.TabIndex = 9;
             // 
             // label9
@@ -301,7 +301,7 @@ namespace ASCOM.SonyMirrorless
             this.label9.Name = "label9";
             this.label9.Size = new System.Drawing.Size(213, 25);
             this.label9.TabIndex = 8;
-            this.label9.Text = "Image Output Format";
+            this.label9.Text = "Default Capture Format";
             // 
             // label8
             // 

@@ -1,0 +1,183 @@
+diff --git a/SonyMTPCamera/SonyCamera.cpp b/SonyMTPCamera/SonyCamera.cpp
+index c070210..ff9c2de 100644
+--- a/SonyMTPCamera/SonyCamera.cpp
++++ b/SonyMTPCamera/SonyCamera.cpp
+@@ -86,7 +86,7 @@ SonyCamera::Initialize()
+
+     tx = new Message(COMMAND_SONY_GET_PROPERTY_LIST);
+
+-    tx->AddParam(0x000000c8);
++    tx->AddParam(0x0000012c); // Request Sony protocol 3.00; older cameras negotiate their maximum.
+
+     rx = m_device->Receive(tx);
+     result &= rx->IsSuccess();
+@@ -113,7 +113,7 @@ SonyCamera::Initialize()
+
+     tx = new Message(COMMAND_SONY_GET_PROPERTY_LIST);
+
+-    tx->AddParam(0x000000c8);
++    tx->AddParam(0x0000012c); // Request Sony protocol 3.00; older cameras negotiate their maximum.
+
+     rx = m_device->Receive(tx);
+     result &= rx->IsSuccess();
+diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
+index 7c8030a..3074082 100644
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -1204,6 +1204,7 @@ SetPropertyValue(HANDLE hCamera, DWORD propertyId, DWORD value)
+
+         std::unique_ptr<CameraProperty> v(camera->GetProperty((Property)propertyId));
+
++        if (!v) return ERROR_NOT_FOUND; // A missing property must not dereference null.
+         LOGINFO(L"Property x%04x = %s", propertyId, v->ToString().c_str());
+
+         PropertyValue val;
+diff --git a/SonyMTPCamera/CameraSettings.cpp b/SonyMTPCamera/CameraSettings.cpp
+index 63e1530..31006bd 100644
+--- a/SonyMTPCamera/CameraSettings.cpp
++++ b/SonyMTPCamera/CameraSettings.cpp
+@@ -2,6 +2,64 @@
+ #include "CameraSettings.h"
+ #include "CameraProperty.h"
+ #include "Logger.h"
++#include "CameraException.h"
++#include <memory>
++
++namespace {
++void RequireBytes(DWORD offset, DWORD count, DWORD size) {
++    if (offset > size || count > size - offset)
++        throw CameraException(L"Truncated Sony property descriptor");
++}
++WORD ReadWordAt(const BYTE* data, DWORD& offset, DWORD size) {
++    RequireBytes(offset, 2, size);
++    WORD value = (WORD)(data[offset] | (data[offset + 1] << 8));
++    offset += 2;
++    return value;
++}
++void SkipValue(const BYTE* data, DWORD& offset, DWORD size, WORD type) {
++    if (type == 0xffff) {
++        RequireBytes(offset, 1, size);
++        DWORD length = data[offset++];
++        RequireBytes(offset, length * 2, size);
++        offset += length * 2;
++        return;
++    }
++    bool array = (type & 0xf000) == 0xa000;
++    WORD scalar = type & 0x0fff;
++    if (scalar < 1 || scalar > 10) throw CameraException(L"Unsupported Sony property type");
++    DWORD width = 1u << ((scalar - 1) / 2);
++    DWORD count = 1;
++    if (array) {
++        RequireBytes(offset, 4, size);
++        memcpy(&count, data + offset, 4);
++        offset += 4;
++    }
++    if (count > (size - offset) / width) throw CameraException(L"Invalid Sony property value length");
++    offset += count * width;
++}
++DWORD PropertyEnd(const BYTE* data, DWORD start, DWORD size, WORD& type) {
++    RequireBytes(start, 6, size);
++    DWORD cursor = start + 2;
++    type = ReadWordAt(data, cursor, size);
++    cursor += 2; // access and enabled bytes
++    SkipValue(data, cursor, size, type);
++    SkipValue(data, cursor, size, type);
++    RequireBytes(cursor, 1, size);
++    BYTE form = data[cursor++];
++    if (form == 1) {
++        for (int i = 0; i < 3; ++i) SkipValue(data, cursor, size, type);
++    } else if (form == 2) {
++        WORD count = ReadWordAt(data, cursor, size);
++        for (WORD i = 0; i < count; ++i) SkipValue(data, cursor, size, type);
++        // Recent Sony firmware can append a second enumeration of allowed values.
++        if (size - cursor >= 2 && (WORD)(data[cursor] | (data[cursor + 1] << 8)) < 0x200) {
++            count = ReadWordAt(data, cursor, size);
++            for (WORD i = 0; i < count; ++i) SkipValue(data, cursor, size, type);
++        }
++    } else if (form != 0) throw CameraException(L"Unsupported Sony property form");
++    return cursor;
++}
++}
+
+ CameraSettings::CameraSettings()
+     : MessageReader(nullptr)
+@@ -22,15 +80,24 @@ CameraSettings::CameraSettings(Message *message)
+         CameraPropertyFactory f;
+         DWORD offset = 0;
+
++        RequireBytes(0, 8, message->GetDataLen());
+         DWORD first = GetDWORD(offset);
+         DWORD second = GetDWORD(offset);
+
++        if (first > message->GetDataLen() / 7) throw CameraException(L"Invalid Sony property count");
+         for (DWORD i = 0; i < first; i++)
+         {
+-            CameraProperty* prop = nullptr;
+-            prop = f.Create((Property)GetWORD(offset));
+-            offset = prop->Slurp(message->GetData(), offset - 2);
+-            AddProperty(prop);
++            WORD type;
++            DWORD end = PropertyEnd(message->GetData(), offset, message->GetDataLen(), type);
++            // Existing managed ABI exports integer properties only. Skip other
++            // descriptor types safely instead of terminating on a bare throw.
++            if (type >= 1 && type <= 6) {
++                DWORD start = offset;
++                std::unique_ptr<CameraProperty> prop(f.Create((Property)GetWORD(start)));
++                prop->Slurp(message->GetData(), offset);
++                AddProperty(prop.release());
++            }
++            offset = end;
+         }
+     }
+ }
+diff --git a/SonyMTPCamera/CameraProperty.cpp b/SonyMTPCamera/CameraProperty.cpp
+index e180c2c..3db45e8 100644
+--- a/SonyMTPCamera/CameraProperty.cpp
++++ b/SonyMTPCamera/CameraProperty.cpp
+@@ -503,7 +503,7 @@ ISOProperty::Compare(CameraProperty* rhs) const
+ bool
+ ISOProperty::CanNudge() const
+ {
+-    return true;
++    return m_info->GetAccess() != Accessibility::READ_WRITE;
+ }
+
+
+@@ -585,7 +585,7 @@ ShutterTimingProperty::Compare(CameraProperty* rhs) const
+ bool
+ ShutterTimingProperty::CanNudge() const
+ {
+-    return true;
++    return m_info->GetAccess() != Accessibility::READ_WRITE;
+ }
+
+ Div10Property::Div10Property()
+diff --git a/SonyMTPCamera/SonyMTPCamera.vcxproj b/SonyMTPCamera/SonyMTPCamera.vcxproj
+index 5b8f0e7..f65a97f 100644
+--- a/SonyMTPCamera/SonyMTPCamera.vcxproj
++++ b/SonyMTPCamera/SonyMTPCamera.vcxproj
+@@ -110,6 +110,7 @@
+       <PreprocessorDefinitions>_DEBUG;SONYMTPCAMERA_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+       <ConformanceMode>true</ConformanceMode>
+       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
++      <LanguageStandard>stdcpp20</LanguageStandard>
+     </ClCompile>
+     <Link>
+       <SubSystem>Windows</SubSystem>
+@@ -137,7 +138,7 @@
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+       <EnableUAC>false</EnableUAC>
+-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libraw.lib;turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libraw\libraw.lib;libjpeg\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
+       <AdditionalLibraryDirectories>$(SolutionDir)libs\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+     </Link>
+   </ItemDefinitionGroup>
+@@ -152,6 +153,7 @@
+       <PreprocessorDefinitions>NDEBUG;SONYMTPCAMERA_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+       <ConformanceMode>true</ConformanceMode>
+       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
++      <LanguageStandard>stdcpp20</LanguageStandard>
+     </ClCompile>
+     <Link>
+       <SubSystem>Windows</SubSystem>
