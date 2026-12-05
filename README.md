@@ -4,6 +4,18 @@ ASCOM Driver for Sony Cameras
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete 2026-11-15 change list and known limits.
 
+## Windows driver 6.4.0.48 and Sony ISO 1.2.1
+
+Select **Sony Mirrorless (ISO)** in N.I.N.A. 3.2 and add `$$SONY_FILENAME$$`
+to **Options → Imaging → File settings → Image file pattern**. The token uses
+the camera filename without its extension for the current exposure. A Sony
+JPEG named `A1109965.JPG` can save as `0000_A1109965.jpg` with the pattern
+`$$FRAMENR$$_$$SONY_FILENAME$$`. N.I.N.A. still applies the output extension.
+
+Use the Windows installer with the optional Sony ISO plugin selected. The
+plugin ZIP is also available for systems with driver 6.4.0.48 and native
+companion 1.0.1.23 already installed.
+
 ## Windows diagnostic build 6.4.0.47 and Sony ISO plugin 1.1.0
 
 The driver setup dialog belongs to the calling application's window and opens
@@ -121,7 +133,7 @@ There is no automatic cleanup of old sessions yet.
 
 The historical Inno Setup script still contains the original developer's paths
 and versions. The current update installer is built with `build-installer.ps1`
-and `installer/SonyMirrorless.iss`; output is in `build/SonyMirrorless-6.4.0.47`.
+and `installer/SonyMirrorless.iss`; output is in `build/SonyMirrorless-6.4.0.48`.
 It updates an existing Sony driver, optionally installs Sony ISO for the current
 Windows user, verifies payload hashes, and backs up driver files and ASCOM
 settings under `%PROGRAMDATA%\ASCOM\SonyMirrorless\InstallHistory`. It checks

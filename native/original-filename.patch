@@ -1,0 +1,51 @@
+diff --git a/SonyMTPCamera/Image.h b/SonyMTPCamera/Image.h
+--- a/SonyMTPCamera/Image.h
++++ b/SonyMTPCamera/Image.h
+@@ -26,6 +26,7 @@
+     DWORD GetCroppedHeight() const;
+     OutputMode GetOutputMode() const;
+     void SetOutputMode(OutputMode mode);
++    std::wstring GetOriginalFilename() const { return m_info ? m_info->GetFilename() : L""; }
+     void SaveFile(std::wstring path = L"");
+     InputMode GetInputMode() const;
+     bool EnsurePixelsProcessed();
+diff --git a/SonyMTPCamera/SonyMTPCamera.h b/SonyMTPCamera/SonyMTPCamera.h
+--- a/SonyMTPCamera/SonyMTPCamera.h
++++ b/SonyMTPCamera/SonyMTPCamera.h
+@@ -126,5 +126,6 @@
+     IMPEXP HRESULT GetPreviewImage(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT StartCapture(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT GetCaptureStatus(HANDLE hCamera, IMAGEINFO* info);
++    IMPEXP HRESULT GetCaptureStatusWithFilename(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity);
+     IMPEXP HRESULT CancelCapture(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT GetCameraInfo(HANDLE hCamera, CAMERAINFO* info, DWORD flags);
+diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -432,6 +432,13 @@
+ HRESULT
+ GetCaptureStatus(HANDLE hCamera, IMAGEINFO* info)
+ {
++    return GetCaptureStatusWithFilename(hCamera, info, nullptr, 0);
++}
++
++HRESULT
++GetCaptureStatusWithFilename(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity)
++{
++    if (filename && filenameCapacity) filename[0] = L'\0';
+ #ifdef DEBUG
+     LOGTRACE(L"In: GetCaptureStatus(x%08p)", hCamera);
+ #endif
+@@ -455,5 +462,12 @@
+             info->height = image->GetHeight();
+             info->duration = image->GetDuration();
+             info->imageMode = (DWORD)image->GetOutputMode();
++
++            if (filename && filenameCapacity)
++            {
++                const auto original = image->GetOriginalFilename();
++                if (original.size() < filenameCapacity)
++                    wcscpy_s(filename, filenameCapacity, original.c_str());
++            }
+
+             LOGDEBUG(L"Cleaning up capture");

@@ -23,8 +23,10 @@ try {
     if ($LASTEXITCODE) { throw 'Native patch check failed.' }
     & git apply (Join-Path $PSScriptRoot 'native\automatic-format.patch')
     if ($LASTEXITCODE) { throw 'Native patch failed.' }
+    & git apply (Join-Path $PSScriptRoot 'native\original-filename.patch')
+    if ($LASTEXITCODE) { throw 'Native filename patch failed.' }
     $rc = Join-Path $root 'SonyMTPCamera\Version.rc'
-    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,22').Replace('1.0.1.21','1.0.1.22')
+    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,23').Replace('1.0.1.21','1.0.1.23')
     [IO.File]::WriteAllText($rc,$text,[Text.Encoding]::Unicode)
     # Upstream omits the current x86 LibRaw import library. Generate it from the
     # pinned upstream DLL. Require a byte-for-byte match with this PC's dependency.

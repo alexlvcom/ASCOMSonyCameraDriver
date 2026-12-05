@@ -5,8 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>NINA.Plugin.SonyISO</AssemblyName>
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <Version>1.2.1</Version>
+    <AssemblyVersion>1.2.1.0</AssemblyVersion>
     <Title>Sony ISO</Title>
     <Description>Shows actual Sony ISO numbers in N.I.N.A. Gain selectors through the existing ASCOM driver.</Description>
     <Authors>alexlvcom</Authors>
@@ -17,6 +17,7 @@
     <Reference Include="NINA.Equipment"><HintPath>$(NinaDirectory)\NINA.Equipment.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NINA.Image"><HintPath>$(NinaDirectory)\NINA.Image.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NINA.Plugin"><HintPath>$(NinaDirectory)\NINA.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.WPF.Base"><HintPath>$(NinaDirectory)\NINA.WPF.Base.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NINA.Profile"><HintPath>$(NinaDirectory)\NINA.Profile.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Nito.AsyncEx.Coordination"><HintPath>$(NinaDirectory)\Nito.AsyncEx.Coordination.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ASCOM.Common"><HintPath>$(NinaDirectory)\ASCOM.Common.dll</HintPath><Private>false</Private></Reference>

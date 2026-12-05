@@ -14,7 +14,7 @@ $module=[IntPtr]::Zero
 try {
     $camera=New-Object -ComObject ASCOM.SonyMirrorless.Camera
     $assembly=$camera.GetType().Assembly
-    if ($assembly.GetName().Version.ToString() -ne '6.4.0.47') { throw 'Wrong registered driver version.' }
+    if ($assembly.GetName().Version.ToString() -ne '6.4.0.48') { throw 'Wrong registered driver version.' }
     $verified=$false
     if (![SonyInstallerVerification]::StrongNameSignatureVerificationEx($assembly.Location,$true,[ref]$verified) -or !$verified) { throw 'Driver strong name verification failed.' }
     $module=[SonyInstallerVerification]::LoadLibrary((Join-Path ([Environment]::SystemDirectory) 'SonyMTPCamera.dll'))

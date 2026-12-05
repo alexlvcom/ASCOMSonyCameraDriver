@@ -159,6 +159,9 @@ namespace ASCOM.SonyMirrorless
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetCaptureStatus(UInt32 hDevice, ref ImageInfo Data);
 
+        [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, ExactSpelling = true)]
+        protected static extern UInt32 GetCaptureStatusWithFilename(UInt32 hDevice, ref ImageInfo data, StringBuilder filename, UInt32 filenameCapacity);
+
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetCameraInfo(UInt32 hDevice, ref CameraInfo Data, UInt32 Flags);
 

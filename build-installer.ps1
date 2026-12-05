@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-6.4.0.47'
+$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-6.4.0.48'
 $package = Join-Path $output 'package'
 $payload = Join-Path $package 'payload'
 $native = Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeAuto'
@@ -19,13 +19,15 @@ Copy-Item "$PSScriptRoot\ASCOMSonyCameraDriver\License Info.txt" "$payload\licen
 $source = Get-Content "$native\source-path.txt"
 Copy-Item "$source\LICENSE" "$payload\licenses\SonyCamera-GPL3.txt" -Force
 @'
-Sony Mirrorless diagnostic update 6.4.0.47 / Sony ISO plugin 1.1.0
+Sony Mirrorless 6.4.0.48 / Sony ISO plugin 1.2.1
 
 Close N.I.N.A. and other ASCOM camera clients before setup.
 Requires Windows x64, ASCOM Platform 6.4+, the original Sony Mirrorless driver,
 and an already configured Sony USB
 connection. Tested with ASCOM 7.1 and N.I.N.A. 3.2.0.9001.
-Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.22 and the exact
+Sony ISO adds $$SONY_FILENAME$$ to the N.I.N.A. image file patterns.
+
+Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.23 and the exact
 LibRaw/turbojpeg dependencies used on the tested PC. Microsoft-signed Visual C++
 runtime installers are included and run only if needed.
 Existing driver files and ASCOM settings are backed up before replacement.
@@ -51,7 +53,10 @@ $iscc = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
 if (!(Test-Path $iscc)) { throw 'Inno Setup 6 compiler is required.' }
 & $iscc "/DPackageDir=$package" "/DOutputDir=$output" "$PSScriptRoot\installer\SonyMirrorless.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
-Copy-Item "$PSScriptRoot\artifacts\SonyISO-1.1.0-NINA3.2.zip" $output -Force
+Copy-Item "$PSScriptRoot\artifacts\SonyISO-1.2.1-NINA3.2.zip" $output -Force
 Copy-Item "$package\INSTALL.txt" $output -Force
-Get-ChildItem $output -File | Where-Object {$_.Name -notlike 'SHA256SUMS*.txt'} | ForEach-Object { $hash=Get-FileHash -LiteralPath $_.FullName; "$($hash.Hash)  $($_.Name)" } | Set-Content "$output\SHA256SUMS.txt"
+& { foreach ($asset in @('SonyMirrorless-6.4.0.48-Setup.exe', 'SonyISO-1.2.1-NINA3.2.zip', 'INSTALL.txt')) {
+    $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset)).Hash
+    "$hash  $asset"
+} } | Set-Content "$output\SHA256SUMS.txt"
 "Installer and plugin: $output"

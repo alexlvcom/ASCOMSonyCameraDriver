@@ -107,6 +107,11 @@ internal static class Program {
         var jpeg = new JpegSnapshotData(inner, bytes);
         var info = new FileSaveInfo { FilePath = directory, FilePattern = "Snapshot/test", FileType = NINA.Core.Enum.FileTypeEnum.FITS };
         string first = await jpeg.SaveToDisk(info, CancellationToken.None, false);
+        info.FilePattern = "Snapshot/$$SONY_FILENAME$$";
+        string named = await jpeg.SaveToDisk(info, CancellationToken.None, false,
+            new[] { new ImagePattern("$$SONY_FILENAME$$", "Sony filename") { Value = "DSC01234" } });
+        Check(Path.GetFileName(named) == "DSC01234.jpg", "JPEG snapshot save dropped the filename pattern");
+        info.FilePattern = "Snapshot/test";
         string second = await jpeg.SaveToDisk(info, CancellationToken.None, false);
         Check(first.EndsWith(".jpg") && first != second, "JPEG naming or collision handling failed");
         Check(File.ReadAllBytes(first).SequenceEqual(bytes) && File.ReadAllBytes(second).SequenceEqual(bytes), "Original JPEG bytes changed");

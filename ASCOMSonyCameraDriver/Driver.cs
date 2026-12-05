@@ -187,7 +187,7 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                return new ArrayList { "Sony.GetLastJpeg" };
+                return new ArrayList { "Sony.GetLastJpeg", "Sony.GetLastFilename" };
             }
         }
 
@@ -202,6 +202,16 @@ namespace ASCOM.SonyMirrorless
                     if (image == null || image.Status != SonyImage.ImageStatus.Ready || image.OriginalJpeg == null)
                         throw new ASCOM.InvalidOperationException("The last completed exposure is not a JPEG image.");
                     return Convert.ToBase64String(image.OriginalJpeg);
+                }
+            }
+            if (String.Equals(actionName, "Sony.GetLastFilename", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetLastFilename", true))
+                {
+                    CheckConnected("GetLastFilename");
+                    SonyImage image = camera.LastImage;
+                    return image != null && image.m_status == SonyImage.ImageStatus.Ready
+                        ? image.OriginalFilename ?? String.Empty : String.Empty;
                 }
             }
             LogMessage("", "Action {0}, parameters {1} not implemented", actionName, actionParameters);

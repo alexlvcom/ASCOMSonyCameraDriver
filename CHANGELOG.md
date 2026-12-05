@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.4.0.48 — 2026-12-05
+
+- Pass the original camera filename through the native companion and ASCOM driver.
+- Sony ISO 1.2.1 adds the $$SONY_FILENAME$$ file pattern in N.I.N.A. It uses the camera filename without its extension for each exposure, including original JPEG snapshots.
+- Verified in N.I.N.A. 3.2 with a Sony ILCE-1. The camera reported `A1109965.JPG` and the saved JPEG included `A1109965` in the configured pattern.
+
 ## 6.4.0.47 — 2026-11-15
 
 This entry covers today's diagnostic builds 6.4.0.43–6.4.0.47, native companion

@@ -77,10 +77,22 @@ adapter to capture a two-second JPEG at ISO 3200 and RAW at ISO 2500. It leaves
 ISO 2500 selected. It does not test the sequencer's visible dropdown or N.I.N.A.'s
 complete image-processing/saving pipeline.
 
-Plugin version: 1.1.0. License: MPL-2.0.
+Plugin version: 1.2.1. License: MPL-2.0.
 
 1.1.0 adds original JPEG snapshot saving. Driver 6.4.0.46 is required for it.
 
 1.0.1 fixes the MEF equipment-provider export. Version 1.0.0 loaded as a plugin
 but did not register its camera entry in the N.I.N.A. chooser.
 It also fixes the concrete list type required by N.I.N.A.'s Gain UI converter.
+
+## Original Sony RAW filename
+
+In N.I.N.A., select **Sony Mirrorless (ISO)** as the camera. Add
+`$$SONY_FILENAME$$` under **Options → Imaging → File settings → Image file pattern**.
+For example, `$$FRAMENR$$_$$SONY_FILENAME$$` can produce `0001_DSC01234.fits`
+from a capture the camera named `DSC01234.ARW`. N.I.N.A. adds its output extension.
+Use this alongside your existing pattern to keep the target, date, and frame number.
+
+The filename requires driver 6.4.0.48 and native SonyMTPCamera 1.0.1.23.
+The token is empty if the exposure has no Sony filename. It carries the name
+only. Your N.I.N.A. output format still controls which file is saved.

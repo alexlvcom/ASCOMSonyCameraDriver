@@ -34,6 +34,28 @@ namespace ASCOM.SonyMirrorless
         public int[,,] RGB;
         public int[,] BAYER;
         internal byte[] OriginalJpeg;
+        internal string OriginalFilename;
+        private bool useLegacyCaptureStatus;
+        private readonly StringBuilder filenameBuffer = new StringBuilder(256);
+
+        private uint RefreshCaptureStatus()
+        {
+            if (!useLegacyCaptureStatus)
+            {
+                try
+                {
+                    uint result = GetCaptureStatusWithFilename(m_cameraHandle, ref m_info, filenameBuffer, (uint)filenameBuffer.Capacity);
+                    if (result == ERROR_SUCCESS && m_info.Status == STATUS_COMPLETE)
+                        OriginalFilename = filenameBuffer.ToString();
+                    return result;
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    useLegacyCaptureStatus = true;
+                }
+            }
+            return GetCaptureStatus(m_cameraHandle, ref m_info);
+        }
 
         public SonyImage(UInt32 handle, ImageInfo info, int personality, short readoutMode, TraceLogger logger, int expectedJpegWidth = 0, int expectedJpegHeight = 0, int jpegPixelMax = 255)
         {
@@ -71,7 +93,7 @@ namespace ASCOM.SonyMirrorless
                         // Figure out if we've finished
                         Log("get_Status - capturing, refreshing");
                         DiagnosticLog.Write("capture=" + captureId + " GetCaptureStatus entering");
-                        uint result = GetCaptureStatus(m_cameraHandle, ref m_info);
+                        uint result = RefreshCaptureStatus();
                         DiagnosticLog.Write(String.Format("capture={0} GetCaptureStatus returned=0x{1:X8} status={2}", captureId, result, m_info.Status));
                         if (result != ERROR_SUCCESS)
                         {

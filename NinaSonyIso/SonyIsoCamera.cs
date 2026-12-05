@@ -1,3 +1,4 @@
+using System.IO;
 using NINA.Core.Utility;
 using NINA.Core.Utility.Notification;
 using NINA.Equipment.Equipment.MyCamera;
@@ -68,11 +69,31 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
 
     public new async Task<IExposureData> DownloadExposure(CancellationToken token) {
         IExposureData exposure = await base.DownloadExposure(token);
-        if (exposure == null || !jpegSnapshot) return exposure!;
+        if (exposure == null) return exposure!;
         token.ThrowIfCancellationRequested();
+        try {
+            string filename = device.Action("Sony.GetLastFilename", "");
+            string? stem = GetFilenameStem(filename);
+            if (stem != null) {
+                SonyIsoPlugin.OriginalFilenames.AddOrUpdate(exposure.MetaData, stem);
+                Logger.Info($"Sony original filename: {filename}");
+            } else {
+                Logger.Debug($"Sony capture returned no usable filename: '{filename}'");
+            }
+        } catch (ASCOM.ActionNotImplementedException) {
+            // Older versions of the driver can still capture images.
+        }
+        if (!jpegSnapshot) return exposure;
         byte[] jpeg = Convert.FromBase64String(device.Action("Sony.GetLastJpeg", ""));
         Logger.Info($"Sony ISO snapshot retains original JPEG: {jpeg.Length} bytes");
         return new JpegExposureData(exposure, jpeg);
+    }
+
+    internal static string? GetFilenameStem(string? filename) {
+        if (string.IsNullOrEmpty(filename) || filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return null;
+        string stem = Path.GetFileNameWithoutExtension(filename);
+        return string.IsNullOrWhiteSpace(stem) ? null : stem;
     }
 
     public new void Disconnect() { base.Disconnect(); isoMap = null; isoValues = new List<int>(); }
