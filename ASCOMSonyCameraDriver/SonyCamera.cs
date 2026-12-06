@@ -382,7 +382,7 @@ namespace ASCOM.SonyMirrorless
         public void SetLens(string lensId)
         {
             CheckFocusReady();
-            nearInfinityFocus = lensId == DriverCommon.Sony50150NearInfinity;
+            nearInfinityFocus = DriverCommon.IsNearInfinityLens(lensId);
             nearInfinityPosition = null;
             if (nearInfinityFocus)
             {

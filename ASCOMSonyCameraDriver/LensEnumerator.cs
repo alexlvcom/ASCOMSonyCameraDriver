@@ -20,6 +20,12 @@ namespace ASCOM.SonyMirrorless
                         Id = DriverCommon.Sony50150NearInfinity,
                         Manufacturer = "Sony",
                         Model = "FE 50-150mm F2 GM at 150 mm (near infinity)"
+                    }),
+                    new Lens(new LensInfo
+                    {
+                        Id = DriverCommon.Sony400NearInfinity,
+                        Manufacturer = "Sony",
+                        Model = "FE 400mm F4.5 GM OSS (near infinity)"
                     })
                 };
                 UInt32 count = GetLensCount();

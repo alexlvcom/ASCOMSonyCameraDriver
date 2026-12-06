@@ -42,6 +42,11 @@ namespace ASCOM.SonyMirrorless
         private const string EnabledKey = "Using Camera Lens";
 
         internal const string Sony50150NearInfinity = "Sony\\SEL50150GM-150mm-NearInfinity";
+        internal const string Sony400NearInfinity = "Sony\\SEL400F45GM-NearInfinity";
+
+        internal static bool IsNearInfinityLens(string id) =>
+            id == Sony50150NearInfinity || id == Sony400NearInfinity;
+
         private static string LensRegistryPath(string id) =>
             @"HKEY_CURRENT_USER\Software\retro.kiwi\SonyMTPCamera.dll\Lenses" + "\\" + id;
 
@@ -52,7 +57,7 @@ namespace ASCOM.SonyMirrorless
                 if (!profile.IsRegistered(FocuserDriverId)) return;
                 Settings.LensId = profile.GetValue(FocuserDriverId, LensIdKey, "", "");
                 Settings.UsingCameraLens = Convert.ToBoolean(profile.GetValue(FocuserDriverId, EnabledKey, "", "false"));
-                Settings.HandsOffFocus = Settings.LensId.Length != 0 && Settings.LensId != Sony50150NearInfinity &&
+                Settings.HandsOffFocus = Settings.LensId.Length != 0 && !IsNearInfinityLens(Settings.LensId) &&
                     Convert.ToInt32(Registry.GetValue(LensRegistryPath(Settings.LensId), "Hands Off", 0)) != 0;
             }
         }
@@ -64,7 +69,7 @@ namespace ASCOM.SonyMirrorless
                 if (!profile.IsRegistered(FocuserDriverId)) return;
                 profile.WriteValue(FocuserDriverId, LensIdKey, Settings.LensId);
                 profile.WriteValue(FocuserDriverId, EnabledKey, Settings.UsingCameraLens.ToString());
-                if (Settings.LensId.Length != 0 && Settings.LensId != Sony50150NearInfinity)
+                if (Settings.LensId.Length != 0 && !IsNearInfinityLens(Settings.LensId))
                     Registry.SetValue(LensRegistryPath(Settings.LensId), "Hands Off", Settings.HandsOffFocus ? 1 : 0);
             }
         }

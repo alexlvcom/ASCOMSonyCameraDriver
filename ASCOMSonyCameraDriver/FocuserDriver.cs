@@ -179,7 +179,7 @@ namespace ASCOM.SonyMirrorless
                         throw new DriverException("Enable the lens focuser and select a calibrated lens in Lens Focus.");
                     var camera = DriverCommon.Camera;
                     camera.SetLens(DriverCommon.Settings.LensId);
-                    if (DriverCommon.Settings.LensId != DriverCommon.Sony50150NearInfinity)
+                    if (!DriverCommon.IsNearInfinityLens(DriverCommon.Settings.LensId))
                         camera.SetFocus(camera.GetFocusLimit());
                     connectedCamera = camera;
                 }

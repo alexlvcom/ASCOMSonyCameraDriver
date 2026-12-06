@@ -1,10 +1,11 @@
 # Changelog
 
-## 7.0.0.2 — local test build
+## 7.0.0.3 — 2026-12-06
 
-- Merge the upstream preview branch with its Lens Focus setup and ASCOM focuser while retaining the current capture pipeline.
-- Add a near-infinity profile for the Sony FE 50-150 mm F2 GM at 150 mm and manual USB focus steps for setup and diagnosis.
-- Report rejected focus commands, validate absolute move limits, and execute single-step focus changes.
+- Add the upstream **Sony Lens Focuser** ASCOM driver and **Lens Focus** setup tab. **Focus Tools** can send individual USB steps before a focuser is connected.
+- Add near-infinity profiles for the Sony FE 50–150 mm F2 GM at 150 mm and the Sony FE 400 mm F4.5 GM OSS. Each profile counts fine moves around the starting focus.
+- Queue focus commands with camera polling to prevent USB contention. Report rejected commands and validate focus positions.
+- Verify USB lens movement with A7 III and 50–150 mm over Windows WPD, and A7 IV and 400 mm over libusbK. Star-field autofocus still needs testing.
 
 ## 7.0.0.1 — 2026-12-06
 

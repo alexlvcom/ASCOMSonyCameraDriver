@@ -52,7 +52,7 @@ namespace ASCOM.SonyMirrorless
                 MaximumSize = new Size(640, 0),
                 Location = new Point(20, 172),
                 Text = "Set the lens switch to AF and the camera to MF. Connect the Sony camera first.\r\n" +
-                    "For the 50-150 mm profile, set 150 mm and pre-focus on a star before connecting the focuser.\r\n" +
+                    "For near-infinity profiles, pre-focus on a star before connecting the focuser.\r\n" +
                     "Focus Tools can send manual steps before the focuser connects."
             };
             lensFocusTab.Controls.AddRange(new Control[] { checkBoxUsingCameraLens, lensLabel, comboBoxLenses,
@@ -568,7 +568,7 @@ namespace ASCOM.SonyMirrorless
         {
             var lens = (Lens)comboBoxLenses.SelectedItem;
             checkBoxHandsOffFocus.Enabled = checkBoxUsingCameraLens.Checked &&
-                lens != null && lens.Id != DriverCommon.Sony50150NearInfinity;
+                lens != null && !DriverCommon.IsNearInfinityLens(lens.Id);
         }
 
         private void ShowFocusTools(object sender, EventArgs e)

@@ -7,7 +7,7 @@
 [Setup]
 AppId=SonyMirrorlessDiagnosticUpdate
 AppName=Sony Mirrorless Driver and Sony ISO
-AppVersion=7.0.0.2
+AppVersion=7.0.0.3
 AppPublisher=alexlvcom
 AppPublisherURL=https://github.com/alexlvcom/ASCOMSonyCameraDriver
 DefaultDirName={commoncf64}\ASCOM\Camera
@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=SonyMirrorless-7.0.0.2-Setup
+OutputBaseFilename=SonyMirrorless-7.0.0.3-Setup
 Compression=lzma2
 SolidCompression=yes
 Uninstallable=no
