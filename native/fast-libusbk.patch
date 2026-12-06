@@ -1,0 +1,270 @@
+diff --git a/SonyMTPCamera/DeviceManager.cpp b/SonyMTPCamera/DeviceManager.cpp
+--- a/SonyMTPCamera/DeviceManager.cpp
++++ b/SonyMTPCamera/DeviceManager.cpp
+@@ -55,7 +55,17 @@
+     MTPEnumerator* mtpEnumerator = new MTPEnumerator();
+ 
+     std::list<Device*> foundDevices = mtpEnumerator->EnumerateDevices();
+-//    foundDevices.splice(foundDevices.end(), m_libusbkEnumerator->EnumerateDevices());
++#ifdef _WIN64
++    // The Sony USB driver is optional. Keep the WPD path usable without it.
++    HMODULE usbLibrary = LoadLibraryW(L"libusbK.dll");
++    if (usbLibrary)
++    {
++        LibUSBKEnumerator libusbkEnumerator;
++        std::list<Device*> usbDevices = libusbkEnumerator.EnumerateDevices();
++        foundDevices.splice(foundDevices.end(), usbDevices);
++        FreeLibrary(usbLibrary);
++    }
++#endif
+ 
+     delete mtpEnumerator;
+ 
+diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
+--- a/SonyMTPCamera/LibUSBKDevice.cpp
++++ b/SonyMTPCamera/LibUSBKDevice.cpp
+@@ -3,6 +3,7 @@
+ #include "PTPContainer.h"
+ #include "Logger.h"
+ #include "Utils.h"
++#include <cstring>
+ 
+ #define THREAD_WAIT_EXIT_SLEEP 100
+ #define THREAD_WAIT_EXIT_LOOPS 50
+@@ -32,6 +33,7 @@
+ 
+     m_vid = deviceInfo->Common.Vid;
+     m_pid = deviceInfo->Common.Pid;
++    if (m_vid == 0x054c && m_pid == 0x0d1c) m_friendlyName = L"ILCE-1";
+ 
+     LOGTRACE(L"Out: LibUSBKDevice::LibUSBKDevice(deviceId='%s')", DeviceId.c_str());
+ }
+@@ -67,7 +69,9 @@
+         // Re-find the device
+         KLST_HANDLE listHandle;
+ 
+-        if (LstK_Init(&listHandle, KLST_FLAG_NONE))
++        KLST_PATTERN_MATCH match = {};
++        strcpy_s(match.DeviceInterfaceGUID, "{a5dcbf10-6530-11d2-901f-00c04fb951ed}");
++        if (LstK_InitEx(&listHandle, KLST_FLAG_INCLUDE_RAWGUID, &match))
+         {
+             KLST_DEVINFO_HANDLE deviceInfo;
+ 
+@@ -116,6 +120,7 @@
+                     }
+ 
+                     m_openCount++;
++                    m_stopRx = false;
+                     m_handle = CreateEvent(nullptr, false, false, nullptr);
+                     m_hInterruptRxThread = CreateThread(NULL, 0, &_runInterruptRx, this, 0, &m_interruptRxThreadId);
+ 
+@@ -156,6 +161,10 @@
+         {
+             StopNotifications();
+ 
++            m_stopRx = true;
++            UsbK_AbortPipe(m_interfaceHandle, m_interruptPipe);
++            if (m_hInterruptRxThread != INVALID_HANDLE_VALUE) WaitForSingleObject(m_hInterruptRxThread, 5000);
++
+             if (UsbK_Free(m_interfaceHandle))
+             {
+                 m_openCount--;
+@@ -165,31 +174,10 @@
+ 
+                 LOGTRACE(L"LibUSBKDevice::Close - Closed()");
+ 
+-                m_stopRx = true;
+-
+-                UsbK_AbortPipe(m_interfaceHandle, m_inputPipe);
+-                UsbK_AbortPipe(m_interfaceHandle, m_interruptPipe);
+-
+-                // Wait for exit
+-                DWORD exitCode = 0;
+-                DWORD waitCount = 0;
+-
+-                GetExitCodeThread(m_hInterruptRxThread, &exitCode);
+-
+-                waitCount = 0;
+-
+-                while (exitCode == STILL_ACTIVE && waitCount < THREAD_WAIT_EXIT_LOOPS)
+-                {
+-                    waitCount++;
+-
+-                    LOGINFO(L"Waiting for interrupt thread to exit %d / %d loops", waitCount, THREAD_WAIT_EXIT_LOOPS);
+-
+-                    Sleep(THREAD_WAIT_EXIT_SLEEP);
+-                    GetExitCodeThread(m_hInterruptRxThread, &exitCode);
+-                }
+-
+                 closed = true;
+             }
++            if (m_hInterruptRxThread != INVALID_HANDLE_VALUE) CloseHandle(m_hInterruptRxThread);
++            m_hInterruptRxThread = INVALID_HANDLE_VALUE;
+         }
+         else
+         {
+@@ -221,6 +209,7 @@
+ std::wstring
+ LibUSBKDevice::GetRegistryPath()
+ {
++    if (m_vid == 0x054c && m_pid == 0x0d1c) return L"Sony Corporation\\ILCE-1";
+     std::wostringstream builder;
+ 
+     builder << L"VID_" << std::hex << std::uppercase << std::setw(4) << std::setfill(L'0') << m_vid << L"&PID_" << std::hex << std::uppercase << std::setw(4) << std::setfill(L'0') << m_pid;
+@@ -258,6 +247,7 @@
+         }
+ 
+         Tx(PTPContainer::Type::Init, out->GetCommand(), paramCount * sizeof(long), (BYTE*)params);
++        delete[] params;
+     }
+     else
+     {
+@@ -347,6 +337,7 @@
+     }
+ 
+     delete[] rxBuffer;
++    if (!rxMessage) rxMessage = new Message(0x2002); // PTP GeneralError on a USB read failure.
+ 
+     return rxMessage;
+ }
+diff --git a/SonyMTPCamera/LibUSBKEnumerator.cpp b/SonyMTPCamera/LibUSBKEnumerator.cpp
+--- a/SonyMTPCamera/LibUSBKEnumerator.cpp
++++ b/SonyMTPCamera/LibUSBKEnumerator.cpp
+@@ -2,27 +2,31 @@
+ #include "LibUSBKEnumerator.h"
+ #include "CameraException.h"
+ #include "Logger.h"
++#include <cstring>
+ 
+ #define SONY_VENDOR_ID 0x054c
+ 
+-LibUSBKEnumerator::LibUSBKEnumerator()
++LibUSBKEnumerator::LibUSBKEnumerator() : m_deviceList(nullptr)
+ {
+-    if (!LstK_Init(&m_deviceList, KLST_FLAG_NONE))
++    KLST_PATTERN_MATCH match = {};
++    strcpy_s(match.DeviceInterfaceGUID, "{a5dcbf10-6530-11d2-901f-00c04fb951ed}");
++    if (!LstK_InitEx(&m_deviceList, KLST_FLAG_INCLUDE_RAWGUID, &match))
+     {
+-        throw new CameraException(L"Unable to initialize list of libusbK devices");
++        LOGWARN(L"Unable to initialize list of libusbK devices: %d", GetLastError());
+     }
+ }
+ 
+ LibUSBKEnumerator::~LibUSBKEnumerator()
+ {
+     // Always free the device list if LstK_Init returns TRUE
+-    LstK_Free(m_deviceList);
++    if (m_deviceList) LstK_Free(m_deviceList);
+ }
+ 
+ std::list<Device*>
+ LibUSBKEnumerator::EnumerateDevices()
+ {
+     std::list<Device*> foundDevices;
++    if (!m_deviceList) return foundDevices;
+ 
+     KLST_DEVINFO_HANDLE deviceInfo = NULL;
+     DWORD errorCode = ERROR_SUCCESS;
+diff --git a/SonyMTPCamera/PTPContainer.cpp b/SonyMTPCamera/PTPContainer.cpp
+--- a/SonyMTPCamera/PTPContainer.cpp
++++ b/SonyMTPCamera/PTPContainer.cpp
+@@ -76,7 +76,7 @@
+     // We need to get rid of existing data first
+     if (this->_data)
+     {
+-        delete this->_data;
++        delete[] this->_data;
+         this->_data = NULL;
+         this->_dataLen = 0;
+     }
+diff --git a/SonyMTPCamera/SonyMTPCamera.vcxproj b/SonyMTPCamera/SonyMTPCamera.vcxproj
+--- a/SonyMTPCamera/SonyMTPCamera.vcxproj
++++ b/SonyMTPCamera/SonyMTPCamera.vcxproj
+@@ -116,7 +116,8 @@
+       <SubSystem>Windows</SubSystem>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+       <EnableUAC>false</EnableUAC>
+-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libraw\x64\libraw.lib;libjpeg\x64\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libUSBK\libusbK-x64.lib;delayimp.lib;libraw\x64\libraw.lib;libjpeg\x64\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <DelayLoadDLLs>libusbK.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+     </Link>
+   </ItemDefinitionGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+@@ -138,7 +139,7 @@
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+       <EnableUAC>false</EnableUAC>
+-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libraw\libraw.lib;libjpeg\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libUSBK\libusbK.lib;libraw\libraw.lib;libjpeg\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
+       <AdditionalLibraryDirectories>$(SolutionDir)libs\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+     </Link>
+   </ItemDefinitionGroup>
+@@ -161,7 +162,8 @@
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+       <EnableUAC>false</EnableUAC>
+-      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libraw\x64\libraw.lib;libjpeg\x64\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <AdditionalDependencies>kernel32.lib;user32.lib;gdi32.lib;winspool.lib;comdlg32.lib;advapi32.lib;shell32.lib;ole32.lib;oleaut32.lib;uuid.lib;odbc32.lib;odbccp32.lib;cfgmgr32.lib;PortableDeviceGUIDs.lib;rpcrt4.lib;libUSBK\libusbK-x64.lib;delayimp.lib;libraw\x64\libraw.lib;libjpeg\x64\turbojpeg.lib;Version.lib;%(AdditionalDependencies)</AdditionalDependencies>
++      <DelayLoadDLLs>libusbK.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+     </Link>
+   </ItemDefinitionGroup>
+   <ItemGroup>
+@@ -246,6 +248,8 @@
+     <ClCompile Include="Message.cpp" />
+     <ClCompile Include="MessageReader.cpp" />
+     <ClCompile Include="MessageWriter.cpp" />
++    <ClCompile Include="LibUSBKDevice.cpp" Condition="'$(Platform)'=='x64'" />
++    <ClCompile Include="LibUSBKEnumerator.cpp" Condition="'$(Platform)'=='x64'" />
+     <ClCompile Include="MTPDevice.cpp" />
+     <ClCompile Include="MTPEnumerator.cpp" />
+     <ClCompile Include="ObjectInfo.cpp" />
+diff --git a/SonyMTPCamera/SonyMTPCamera.h b/SonyMTPCamera/SonyMTPCamera.h
+--- a/SonyMTPCamera/SonyMTPCamera.h
++++ b/SonyMTPCamera/SonyMTPCamera.h
+@@ -127,6 +127,7 @@
+     IMPEXP HRESULT StartCapture(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT GetCaptureStatus(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT GetCaptureStatusWithFilename(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity);
++    IMPEXP HRESULT GetCaptureStatusWithFilenameAndHeader(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity, BYTE* header, DWORD headerCapacity, DWORD* headerLength);
+     IMPEXP HRESULT CancelCapture(HANDLE hCamera, IMAGEINFO* info);
+     IMPEXP HRESULT GetCameraInfo(HANDLE hCamera, CAMERAINFO* info, DWORD flags);
+ 
+diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -432,13 +432,20 @@
+ HRESULT
+ GetCaptureStatus(HANDLE hCamera, IMAGEINFO* info)
+ {
+-    return GetCaptureStatusWithFilename(hCamera, info, nullptr, 0);
++    return GetCaptureStatusWithFilenameAndHeader(hCamera, info, nullptr, 0, nullptr, 0, nullptr);
+ }
+ 
+ HRESULT
+ GetCaptureStatusWithFilename(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity)
+ {
++    return GetCaptureStatusWithFilenameAndHeader(hCamera, info, filename, filenameCapacity, nullptr, 0, nullptr);
++}
++
++HRESULT
++GetCaptureStatusWithFilenameAndHeader(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity, BYTE* header, DWORD headerCapacity, DWORD* headerLength)
++{
+     if (filename && filenameCapacity) filename[0] = L'\0';
++    if (headerLength) *headerLength = 0;
+ #ifdef DEBUG
+     LOGTRACE(L"In: GetCaptureStatus(x%08p)", hCamera);
+ #endif
+@@ -455,6 +462,12 @@
+             Locker lock(camera);
+             Image* image = camera->GetCapturedImage();
+ 
++            if (header && headerLength && headerCapacity && image->GetInputMode() == InputMode::ARW)
++            {
++                DWORD length = min(image->GetDataLength(), headerCapacity);
++                memcpy(header, image->GetData(), length);
++                *headerLength = length;
++            }
+             info->size = image->GetImageDataSize();
+             info->data = exportBytes(image->GetImageData(), image->GetImageDataSize());
+ 

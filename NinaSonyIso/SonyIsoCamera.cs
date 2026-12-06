@@ -6,6 +6,7 @@ using NINA.Equipment.Interfaces;
 using NINA.Image.Interfaces;
 using NINA.Profile.Interfaces;
 using NINA.Equipment.Model;
+using Newtonsoft.Json.Linq;
 
 namespace NinaSonyIso;
 
@@ -17,12 +18,14 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
     private List<int> isoValues = new();
     private readonly IProfileService profiles;
     private bool jpegSnapshot;
+    private const string ChooserName = "Sony Mirrorless Camera";
+    private string cameraName = ChooserName;
     public SonyIsoCamera(IProfileService profiles, IExposureDataFactory exposures)
-        : base("ASCOM.SonyMirrorless.Camera", "Sony Mirrorless (ISO)", profiles, exposures) { this.profiles = profiles; }
+        : base("ASCOM.SonyMirrorless.Camera", "Sony Mirrorless Camera", profiles, exposures) { this.profiles = profiles; }
 
     string IDevice.Id => EquipmentId;
-    string IDevice.Name => "Sony Mirrorless (ISO)";
-    string IDevice.DisplayName => "Sony Mirrorless (ISO)";
+    string IDevice.Name => cameraName;
+    public new string DisplayName => ChooserName;
     string IDevice.Category => "Sony ISO";
     // NINA's WPF converter casts IList<int> to List<int>.
     public new IList<int> Gains => isoValues;
@@ -44,6 +47,13 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
         isoValues = new List<int>();
         if (!await base.Connect(token)) return false;
         try {
+            try {
+                string name = device.Action("Sony.GetCameraName", "");
+                if (!string.IsNullOrWhiteSpace(name)) cameraName = name;
+            } catch (ASCOM.ActionNotImplementedException) {
+                // Older Sony drivers still support ISO selection.
+            }
+            RaisePropertyChanged(nameof(Name));
             isoMap = new IsoMap(device.Gains.Cast<object>().Select(x => x.ToString()!));
             isoValues = isoMap.Values.ToList();
             profiles.ActiveProfile.CameraSettings.Id = EquipmentId;
@@ -71,10 +81,16 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
         IExposureData exposure = await base.DownloadExposure(token);
         if (exposure == null) return exposure!;
         token.ThrowIfCancellationRequested();
+        SonyIsoPlugin.SonyExposures.GetOrCreateValue(exposure.MetaData);
+        string? originalFilename = null;
+        string? reportedFStop = null;
+        var captureTags = new JObject();
+        var raw = new Dictionary<string, string>();
         try {
             string filename = device.Action("Sony.GetLastFilename", "");
             string? stem = GetFilenameStem(filename);
             if (stem != null) {
+                originalFilename = filename;
                 SonyIsoPlugin.OriginalFilenames.AddOrUpdate(exposure.MetaData, stem);
                 Logger.Info($"Sony original filename: {filename}");
             } else {
@@ -83,6 +99,34 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
         } catch (ASCOM.ActionNotImplementedException) {
             // Older versions of the driver can still capture images.
         }
+        try {
+            string fstop = device.Action("Sony.GetFStop", "");
+            if (TryFormatFStop(fstop, out string formatted)) {
+                reportedFStop = formatted;
+                SonyIsoPlugin.FStops.AddOrUpdate(exposure.MetaData, formatted);
+                Logger.Info($"Sony lens aperture: {formatted}");
+            }
+        } catch (ASCOM.ActionNotImplementedException) {
+            // Older drivers do not expose aperture.
+        }
+        try {
+            string encodedHeader = device.Action("Sony.GetLastRawHeader", "");
+            if (!string.IsNullOrEmpty(encodedHeader)) {
+                captureTags = await SonyArwMetadata.FromHeaderAsync(Convert.FromBase64String(encodedHeader), token);
+                raw = SonyArwMetadata.Parse(captureTags);
+                try {
+                    SonyArwMetadata.AddRawPeak(raw, device.Action("Sony.GetLastRawPeak", ""));
+                } catch (ASCOM.ActionNotImplementedException) { }
+                SonyIsoPlugin.RawMetadata.AddOrUpdate(exposure.MetaData, raw);
+                if (raw.TryGetValue("$$SONY_FSTOP$$", out string? capturedFStop))
+                    SonyIsoPlugin.FStops.AddOrUpdate(exposure.MetaData, capturedFStop);
+            }
+        } catch (ASCOM.ActionNotImplementedException) {
+            // Older native libraries do not provide the capture's ARW header.
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            Logger.Error(ex);
+        }
+        SonyFitsMetadata.Add(exposure.MetaData, originalFilename, reportedFStop, raw, captureTags);
         if (!jpegSnapshot) return exposure;
         byte[] jpeg = Convert.FromBase64String(device.Action("Sony.GetLastJpeg", ""));
         Logger.Info($"Sony ISO snapshot retains original JPEG: {jpeg.Length} bytes");
@@ -96,5 +140,21 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
         return string.IsNullOrWhiteSpace(stem) ? null : stem;
     }
 
-    public new void Disconnect() { base.Disconnect(); isoMap = null; isoValues = new List<int>(); }
+    internal static bool TryFormatFStop(string? value, out string formatted) {
+        formatted = "";
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double number) ||
+            double.IsNaN(number) || double.IsInfinity(number) || number < 0.5 || number > 128)
+            return false;
+        formatted = "F" + number.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    public new void Disconnect() {
+        base.Disconnect();
+        isoMap = null;
+        isoValues = new List<int>();
+        cameraName = ChooserName;
+        RaisePropertyChanged(nameof(Name));
+    }
 }

@@ -373,7 +373,7 @@ namespace ASCOM.SonyMirrorless
             // linkWiki
             // 
             this.linkWiki.AutoSize = true;
-            this.linkWiki.Location = new System.Drawing.Point(21, 343);
+            this.linkWiki.Location = new System.Drawing.Point(21, 365);
             this.linkWiki.Name = "linkWiki";
             this.linkWiki.Size = new System.Drawing.Size(437, 25);
             this.linkWiki.TabIndex = 6;

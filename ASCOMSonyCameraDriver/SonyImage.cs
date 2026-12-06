@@ -35,6 +35,11 @@ namespace ASCOM.SonyMirrorless
         public int[,] BAYER;
         internal byte[] OriginalJpeg;
         internal string OriginalFilename;
+        internal byte[] RawHeader;
+        internal int RawPeakAdu;
+        internal int RawMaximumAdu;
+        private readonly byte[] rawHeaderBuffer = new byte[262144];
+        private bool useLegacyHeader;
         private bool useLegacyCaptureStatus;
         private readonly StringBuilder filenameBuffer = new StringBuilder(256);
 
@@ -44,9 +49,31 @@ namespace ASCOM.SonyMirrorless
             {
                 try
                 {
-                    uint result = GetCaptureStatusWithFilename(m_cameraHandle, ref m_info, filenameBuffer, (uint)filenameBuffer.Capacity);
+                    uint result;
+                    uint headerLength = 0;
+                    if (!useLegacyHeader)
+                    {
+                        try
+                        {
+                            result = GetCaptureStatusWithFilenameAndHeader(m_cameraHandle, ref m_info, filenameBuffer,
+                                (uint)filenameBuffer.Capacity, rawHeaderBuffer, (uint)rawHeaderBuffer.Length, out headerLength);
+                        }
+                        catch (EntryPointNotFoundException)
+                        {
+                            useLegacyHeader = true;
+                            result = GetCaptureStatusWithFilename(m_cameraHandle, ref m_info, filenameBuffer, (uint)filenameBuffer.Capacity);
+                        }
+                    }
+                    else result = GetCaptureStatusWithFilename(m_cameraHandle, ref m_info, filenameBuffer, (uint)filenameBuffer.Capacity);
                     if (result == ERROR_SUCCESS && m_info.Status == STATUS_COMPLETE)
+                    {
                         OriginalFilename = filenameBuffer.ToString();
+                        if (headerLength > 0)
+                        {
+                            RawHeader = new byte[headerLength];
+                            Buffer.BlockCopy(rawHeaderBuffer, 0, RawHeader, 0, (int)headerLength);
+                        }
+                    }
                     return result;
                 }
                 catch (EntryPointNotFoundException)
@@ -221,6 +248,7 @@ namespace ASCOM.SonyMirrorless
                         }
 
                         int mi = int.MaxValue, ma = int.MinValue;
+                        int[] histogram = new int[65536];
 
                         for (int i = 0; i < m_info.ImageSize; i += 2)
                         {
@@ -231,12 +259,24 @@ namespace ASCOM.SonyMirrorless
 
                             if (v < mi) { mi = v; }
                             if (v > ma) { ma = v; }
+                            histogram[v]++;
                             BAYER[x, Height - y - 1] = v; // returndata[i] + (returndata[i + 1] << 8);
                             /* if (x < 20 && y < 20)
                             {
                                 Log(String.Format("({0}, {1}): [{2},{3}] => {4}", x, Height - y - 1, returndata[i], returndata[i + 1], BAYER[x, Height - y - 1]));
                             } */
                         }
+
+                        int peakCount = 0;
+                        for (int value = 1; value < histogram.Length; value++)
+                        {
+                            if (histogram[value] > peakCount)
+                            {
+                                peakCount = histogram[value];
+                                RawPeakAdu = value;
+                            }
+                        }
+                        RawMaximumAdu = ma;
 
                         Log(String.Format("min pixel = {0}, max pixel = {1}", mi, ma));
                         break;

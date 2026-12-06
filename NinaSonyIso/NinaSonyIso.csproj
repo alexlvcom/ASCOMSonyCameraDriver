@@ -5,8 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>NINA.Plugin.SonyISO</AssemblyName>
-    <Version>1.2.1</Version>
-    <AssemblyVersion>1.2.1.0</AssemblyVersion>
+    <Version>1.3.0</Version>
+    <AssemblyVersion>1.3.0.0</AssemblyVersion>
     <Title>Sony ISO</Title>
     <Description>Shows actual Sony ISO numbers in N.I.N.A. Gain selectors through the existing ASCOM driver.</Description>
     <Authors>alexlvcom</Authors>
@@ -25,6 +25,7 @@
     <Reference Include="ASCOM.Exceptions"><HintPath>$(NinaDirectory)\ASCOM.Exceptions.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(NinaDirectory)\CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.ComponentModel.Composition"><HintPath>$(NinaDirectory)\System.ComponentModel.Composition.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(NinaDirectory)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
     <PackageReference Include="System.Text.Json" Version="9.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>

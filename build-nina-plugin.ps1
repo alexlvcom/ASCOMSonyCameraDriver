@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 $dll = Join-Path $PSScriptRoot 'NinaSonyIso\bin\Release\net8.0-windows\NINA.Plugin.SonyISO.dll'
 Copy-Item $dll $stage -Force
 Copy-Item "$PSScriptRoot\NinaSonyIso\README.md" $stage -Force
-$zip = Join-Path $artifacts 'SonyISO-1.2.1-NINA3.2.zip'
+$zip = Join-Path $artifacts 'SonyISO-1.3.0-NINA3.2.zip'
 Compress-Archive -LiteralPath $stage -DestinationPath $zip -Force
 Get-FileHash $zip
 if ($Install) {

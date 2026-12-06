@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -17,6 +18,10 @@ namespace ASCOM.SonyMirrorless
     {
         internal bool InInit = false;
         internal Camera ascomCamera;
+        private readonly CheckBox automaticCameraName = new CheckBox();
+        private readonly TextBox customCameraName = new TextBox();
+        private readonly Button refreshCameras = new Button();
+        private readonly Label cameraScanStatus = new Label();
 
         private sealed class DialogOwner : IWin32Window
         {
@@ -63,6 +68,7 @@ namespace ASCOM.SonyMirrorless
             BringToFront();
             Activate();
             DiagnosticLog.Write("SetupDialog shown handle=" + Handle.ToInt64());
+            if (comboBoxCamera.Items.Count == 0) BeginCameraScan();
         }
 
         public SetupDialogForm(Camera ascomCamera)
@@ -70,6 +76,31 @@ namespace ASCOM.SonyMirrorless
             InitializeComponent();
 
             this.ascomCamera = ascomCamera;
+
+            automaticCameraName.Name = "automaticCameraName";
+            automaticCameraName.Text = "Camera name: Automatic";
+            automaticCameraName.AutoSize = true;
+            automaticCameraName.Location = new Point(146, 158);
+            automaticCameraName.Checked = String.IsNullOrEmpty(Camera.cameraNameOverride);
+            customCameraName.Name = "customCameraName";
+            customCameraName.AccessibleName = "Custom camera name";
+            customCameraName.Location = new Point(146, 195);
+            customCameraName.Width = 418;
+            customCameraName.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            customCameraName.Text = Camera.cameraNameOverride ?? "";
+            customCameraName.Visible = !automaticCameraName.Checked;
+            customCameraName.BringToFront();
+            automaticCameraName.CheckedChanged += delegate { customCameraName.Visible = !automaticCameraName.Checked; };
+
+            refreshCameras.Text = "Refresh";
+            refreshCameras.AutoSize = true;
+            refreshCameras.Location = new Point(586, 134);
+            refreshCameras.Click += delegate { BeginCameraScan(); };
+            cameraScanStatus.AutoSize = true;
+            cameraScanStatus.Location = new Point(146, 234);
+            selectCameraTab.Controls.AddRange(new Control[] {
+                automaticCameraName, customCameraName, refreshCameras, cameraScanStatus
+            });
 
             // Initialise current values of user settings from the ASCOM Profile
             InitUI();
@@ -89,7 +120,17 @@ namespace ASCOM.SonyMirrorless
                 DialogResult = DialogResult.None;
                 return;
             }
-            // Place any validation constraint checks here
+            string customName = customCameraName.Text.Trim();
+            if (!automaticCameraName.Checked && (customName.Length == 0
+                || customName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || customName.EndsWith(".", StringComparison.Ordinal)))
+            {
+                MessageBox.Show(this, "Enter a camera name that can be used in a filename.", "Sony Mirrorless");
+                DialogResult = DialogResult.None;
+                customCameraName.Focus();
+                return;
+            }
+            Camera.cameraNameOverride = automaticCameraName.Checked ? "" : customName;
             // Update the state variables with results from the dialogue
             Camera.deviceId = (string)comboBoxCamera.SelectedItem;
             Camera.tl.Enabled = chkTrace.Checked;
@@ -128,28 +169,63 @@ namespace ASCOM.SonyMirrorless
             }
         }
 
+        private void BeginCameraScan()
+        {
+            if (!refreshCameras.Enabled) return;
+            refreshCameras.Enabled = false;
+            cmdOK.Enabled = false;
+            cameraScanStatus.Text = "Checking connected cameras...";
+            string selected = comboBoxCamera.SelectedItem as string;
+            var worker = new BackgroundWorker();
+            worker.DoWork += delegate(object sender, DoWorkEventArgs args)
+            {
+                var timer = Stopwatch.StartNew();
+                using (new Camera.SerializedAccess(ascomCamera, "Setup camera discovery"))
+                {
+                    if (Camera.camera != null && Camera.camera.Connected)
+                        args.Result = new ArrayList { Camera.camera };
+                    else
+                        args.Result = new SonyCameraEnumerator().Cameras;
+                }
+                DiagnosticLog.Write("Setup camera discovery elapsedMs=" + timer.ElapsedMilliseconds);
+            };
+            worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs args)
+            {
+                worker.Dispose();
+                if (IsDisposed || Disposing) return;
+                refreshCameras.Enabled = true;
+                cmdOK.Enabled = true;
+                if (args.Error != null)
+                {
+                    DiagnosticLog.Write("Setup camera discovery failed: " + args.Error);
+                    cameraScanStatus.Text = "Camera search failed.";
+                    return;
+                }
+
+                comboBoxCamera.Items.Clear();
+                foreach (SonyCamera candidate in (ArrayList)args.Result)
+                    comboBoxCamera.Items.Add(candidate.DisplayName);
+
+                int connectedCount = comboBoxCamera.Items.Count;
+                if (selected != null && !comboBoxCamera.Items.Contains(selected))
+                    comboBoxCamera.Items.Add(selected);
+                if (selected != null)
+                    comboBoxCamera.SelectedItem = selected;
+                else if (connectedCount == 1)
+                    comboBoxCamera.SelectedIndex = 0;
+                cameraScanStatus.Text = connectedCount == 0 ? "No connected Sony camera found." : "";
+            };
+            worker.RunWorkerAsync();
+        }
+
         private void InitUI()
         {
             InInit = true;
             chkTrace.Checked = Camera.tl.Enabled;
-            SonyCameraEnumerator enumerator = new SonyCameraEnumerator();
-            String selected = "";
-
-            comboBoxCamera.Items.Clear();
-
-            foreach (SonyCamera candidate in enumerator.Cameras)
+            if (!String.IsNullOrEmpty(Camera.deviceId))
             {
-                comboBoxCamera.Items.Add(candidate.DisplayName);
-
-                if (candidate.DisplayName == Camera.deviceId)
-                {
-                    selected = candidate.DisplayName;
-                }
-            }
-
-            if (selected.Length > 0)
-            {
-                comboBoxCamera.SelectedItem = selected;
+                comboBoxCamera.Items.Add(Camera.deviceId);
+                comboBoxCamera.SelectedIndex = 0;
             }
 
             checkBoxEnableSaveLocation.Checked = Camera.SaveRawImageData;

@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.0.0.0 — 2026-12-06
+
+- Driver setup opens immediately and can refresh the list of cameras in the background. Set a custom camera name or use the detected Sony model for `$$CAMERA$$`.
+- Added `$$SONY_ISO$$` as an explicit name for the Sony ISO value already available through `$$GAIN$$`.
+- FITS files include `SONY` keywords for Sony capture settings and an embedded export of the EXIF and MakerNotes available from the ARW header.
+- Restore the saved ISO selection in N.I.N.A.'s Default gain dropdown after the Sony gain list repopulates on reconnect.
+- Native 1.0.1.30 enables the Sony libusbK transport. The ILCE-1 connected in 654 ms after Windows rediscovered it following a camera power cycle and USB reconnect. The fast path requires the separate Sony USB driver. Microsoft WPD remains available as a fallback and took about 31 seconds on first connection.
+- Sony ISO plugin 1.3.0 displays **Sony Mirrorless Camera** in N.I.N.A. and retains its existing equipment ID. After connection it displays the camera name or configured override.
+- Added `$$SONY_FSTOP$$`, `$$SONY_FOCAL_LENGTH$$`, `$$SONY_RAW_TYPE$$`, `$$SONY_RAW_BITS$$`, lens-correction state and decoded RAW histogram-peak patterns. The plugin reads per-capture ARW header metadata with ExifTool when installed.
+- Validated a real ILCE-1 frame with an electronic FE 50–150mm lens: F2.8, 128mm, Uncompressed RAW, 14 bits, lens corrections Off. The N.I.N.A. adapter and image-save event received the matching patterns. With no lens, F-stop and focal length were empty.
+
+## 6.4.0.50 — Local test build
+
+- First packaged fast USB prototype and F-stop pattern. Superseded by 7.0.0.0.
+
+## 6.4.0.49 — Local test build
+
+- Sony ISO 1.2.2 uses the connected camera model for the built-in N.I.N.A. camera name and `$$CAMERA$$` pattern. The driver setup can override the model with a custom name.
+- Show the saved camera immediately in setup. Refresh and first-time discovery check connected cameras in the background.
+
 ## 6.4.0.48 — 2026-12-05
 
 - Pass the original camera filename through the native companion and ASCOM driver.

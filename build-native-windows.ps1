@@ -1,5 +1,5 @@
 # Build the native companion without replacing installed camera dependencies.
-param([string]$OutputRoot = (Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeAuto'))
+param([string]$OutputRoot = (Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeFastUsb'))
 $ErrorActionPreference = 'Stop'
 $commit = '21f469f6d2e9516ec4896eaa0ec9c45c4e96d92d'
 $archiveHash = 'C400466D65AFD6327DDD37FA3F873907E0518B7C437FC0DA3DFBC019AA0FBD5E'
@@ -25,9 +25,18 @@ try {
     if ($LASTEXITCODE) { throw 'Native patch failed.' }
     & git apply (Join-Path $PSScriptRoot 'native\original-filename.patch')
     if ($LASTEXITCODE) { throw 'Native filename patch failed.' }
+    & git apply --check (Join-Path $PSScriptRoot 'native\fast-libusbk.patch')
+    if ($LASTEXITCODE) { throw 'Fast USB patch check failed.' }
+    & git apply (Join-Path $PSScriptRoot 'native\fast-libusbk.patch')
+    if ($LASTEXITCODE) { throw 'Fast USB patch failed.' }
     $rc = Join-Path $root 'SonyMTPCamera\Version.rc'
-    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,23').Replace('1.0.1.21','1.0.1.23')
+    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,30').Replace('1.0.1.21','1.0.1.30')
     [IO.File]::WriteAllText($rc,$text,[Text.Encoding]::Unicode)
+    $usbLib = Join-Path $root 'SonyMTPCamera\libUSBK'
+    $usbDef = Join-Path $PSScriptRoot 'native\libusbK-x64.def'
+    $vc64 = $vc.Replace('Hostx64\x86','Hostx64\x64')
+    & "$vc64\lib.exe" /nologo /machine:x64 "/def:$usbDef" "/out:$usbLib\libusbK-x64.lib"
+    if ($LASTEXITCODE) { throw 'libusbK import library generation failed.' }
     # Upstream omits the current x86 LibRaw import library. Generate it from the
     # pinned upstream DLL. Require a byte-for-byte match with this PC's dependency.
     $raw = Join-Path $root 'SonyMTPCamera\libraw'

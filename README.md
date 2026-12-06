@@ -4,6 +4,38 @@ ASCOM Driver for Sony Cameras
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete 2026-11-15 change list and known limits.
 
+## Windows release 7.0.0.0
+
+Driver 7.0.0.0 includes Sony ISO plugin 1.3.0 as an optional component. N.I.N.A.'s
+camera chooser shows **Sony Mirrorless Camera**. The plugin keeps the same equipment ID,
+so saved profiles still refer to it. The ASCOM driver also works with other
+ASCOM applications.
+
+The plugin adds file patterns for ISO, the original Sony filename, F-stop, focal
+length, RAW compression type, RAW bit depth, lens corrections and RAW histogram
+peak. See [the pattern list](NinaSonyIso/README.md#sony-lens-aperture). RAW
+metadata requires ExifTool. FITS headers include the Sony settings and the
+available EXIF and MakerNotes under the `SONY` prefix. See [FITS fields](NinaSonyIso/README.md#sony-metadata-in-fits).
+
+The fast USB path requires the separate Sony USB driver from Camera Remote SDK
+2.02. With it, driver 7.0.0.0 connected in 654 ms after Windows detected the
+ILCE-1 in a cold test. Microsoft WPD
+remains available as a fallback and took about 31 seconds on first connection.
+Switch the USB driver separately from the ASCOM installer.
+See [Sony USB connection performance](SONY-USB-CONNECTION-PERFORMANCE.md)
+for the measurements and steps to restore WPD.
+
+## Camera name and setup
+
+Driver 7.0.0.0 and Sony ISO 1.3.0 use the connected model for N.I.N.A.'s
+`$$CAMERA$$` file pattern. To use a custom name, open **Equipment → Camera →
+Sony Mirrorless Camera → Setup**, clear **Camera name: Automatic**, enter
+the name, and choose **OK**. The next connection will use that name.
+
+Setup immediately shows the saved camera. Click **Refresh** to look for other
+connected Sony cameras. Setup starts discovery automatically if no camera
+has been saved yet.
+
 ## Windows driver 6.4.0.48 and Sony ISO 1.2.1
 
 Select **Sony Mirrorless (ISO)** in N.I.N.A. 3.2 and add `$$SONY_FILENAME$$`
@@ -133,7 +165,9 @@ There is no automatic cleanup of old sessions yet.
 
 The historical Inno Setup script still contains the original developer's paths
 and versions. The current update installer is built with `build-installer.ps1`
-and `installer/SonyMirrorless.iss`; output is in `build/SonyMirrorless-6.4.0.48`.
+and `installer/SonyMirrorless.iss`. For this release, run `build-windows.ps1`,
+`build-native-windows.ps1` and `build-nina-plugin.ps1` first. Output is in
+`build/SonyMirrorless-7.0.0.0`.
 It updates an existing Sony driver, optionally installs Sony ISO for the current
 Windows user, verifies payload hashes, and backs up driver files and ASCOM
 settings under `%PROGRAMDATA%\ASCOM\SonyMirrorless\InstallHistory`. It checks

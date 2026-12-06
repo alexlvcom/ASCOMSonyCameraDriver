@@ -82,6 +82,7 @@ namespace ASCOM.SonyMirrorless
         internal static string allowISOAdjustProfileName = "Allow ISO Adjust";
         internal static string allowISOAdjustDefault = "false";
 
+        internal static string cameraNameOverride;
         internal static string deviceId; // Variables to hold the currrent device configuration
 
         /// <summary>
@@ -187,12 +188,41 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                return new ArrayList { "Sony.GetLastJpeg", "Sony.GetLastFilename" };
+                return new ArrayList { "Sony.GetLastJpeg", "Sony.GetLastFilename", "Sony.GetCameraName", "Sony.GetFStop", "Sony.GetLastRawHeader", "Sony.GetLastRawPeak" };
             }
         }
 
         public string Action(string actionName, string actionParameters)
         {
+            if (String.Equals(actionName, "Sony.GetLastRawPeak", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetLastRawPeak", true))
+                {
+                    CheckConnected("GetLastRawPeak");
+                    SonyImage image = camera.LastImage;
+                    return image != null && image.m_status == SonyImage.ImageStatus.Ready && image.RawPeakAdu > 0
+                        ? image.RawPeakAdu.ToString(CultureInfo.InvariantCulture) + "/" + image.RawMaximumAdu.ToString(CultureInfo.InvariantCulture)
+                        : String.Empty;
+                }
+            }
+            if (String.Equals(actionName, "Sony.GetLastRawHeader", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetLastRawHeader", true))
+                {
+                    CheckConnected("GetLastRawHeader");
+                    SonyImage image = camera.LastImage;
+                    return image != null && image.m_status == SonyImage.ImageStatus.Ready && image.RawHeader != null
+                        ? Convert.ToBase64String(image.RawHeader) : String.Empty;
+                }
+            }
+            if (String.Equals(actionName, "Sony.GetFStop", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetFStop", true))
+                {
+                    CheckConnected("GetFStop");
+                    return camera.GetFStop();
+                }
+            }
             if (String.Equals(actionName, "Sony.GetLastJpeg", StringComparison.OrdinalIgnoreCase))
             {
                 using (new SerializedAccess(this, "GetLastJpeg", true))
@@ -212,6 +242,18 @@ namespace ASCOM.SonyMirrorless
                     SonyImage image = camera.LastImage;
                     return image != null && image.m_status == SonyImage.ImageStatus.Ready
                         ? image.OriginalFilename ?? String.Empty : String.Empty;
+                }
+            }
+            if (String.Equals(actionName, "Sony.GetCameraName", StringComparison.OrdinalIgnoreCase))
+            {
+                using (new SerializedAccess(this, "GetCameraName", true))
+                {
+                    CheckConnected("GetCameraName");
+                    if (!String.IsNullOrWhiteSpace(cameraNameOverride))
+                        return cameraNameOverride;
+                    string model = (camera.Model ?? "").Trim();
+                    if (model.Length == 0) return Name;
+                    return model.StartsWith("Sony ", StringComparison.OrdinalIgnoreCase) ? model : "Sony " + model;
                 }
             }
             LogMessage("", "Action {0}, parameters {1} not implemented", actionName, actionParameters);
@@ -289,81 +331,96 @@ namespace ASCOM.SonyMirrorless
             }
             set
             {
+                // Setup may discover devices on a worker thread. Let that
+                // worker acquire the serial access mutex while the dialog is open.
+                if (value && camera == null && String.IsNullOrEmpty(deviceId))
+                    SetupDialog();
+
                 using (new SerializedAccess(this, "set_Connected"))
                 {
-                    if (value && camera == null)
+                    Stopwatch totalTimer = Stopwatch.StartNew();
+                    try
                     {
-                        LogMessage("connected", "Camera is NULL", "");
-                        LogMessage("connected", "deviceId = '{0}'", deviceId);
-
-                        // See if we can create a camera using deviceId
-                        if (deviceId == "")
+                        if (value && camera == null)
                         {
-                            SetupDialog();
-                        }
+                            LogMessage("connected", "Camera is NULL", "");
+                            LogMessage("connected", "deviceId = '{0}'", deviceId);
 
-                        if (deviceId != "")
-                        {
-                            SonyCameraEnumerator enumerator = new SonyCameraEnumerator();
-
-                            foreach (SonyCamera candidate in enumerator.Cameras)
+                            // See if we can create a camera using deviceId
+                            if (!String.IsNullOrEmpty(deviceId))
                             {
-                                if (camera == null && candidate.DisplayName == deviceId)
+                                SonyCameraEnumerator enumerator = new SonyCameraEnumerator();
+                                SonyCamera matched = enumerator.OpenCameraByDisplayName(deviceId);
+
+                                if (matched != null)
                                 {
-                                    LogMessage("connected", "Found info... creating camera obj", "");
-                                    camera = candidate;
-                                    camera.Logger = tl;
-                                    cameraNumX = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageWidthPixels : camera.Info.ImageWidthCroppedPixels);
-                                    cameraNumY = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageHeightPixels : camera.Info.ImageHeightCroppedPixels);
-
-                                    switch (defaultReadoutMode)
+                                    try
                                     {
-                                        case SonyCommon.OUTPUTFORMAT_RGB:
-                                        case SonyCommon.OUTPUTFORMAT_BGR:
-                                            camera.OutputMode = SonyCamera.ImageMode.RGB;
-                                            break;
+                                        LogMessage("connected", "Found info... creating camera obj", "");
+                                        camera = matched;
+                                        camera.Logger = tl;
+                                        cameraNumX = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageWidthPixels : camera.Info.ImageWidthCroppedPixels);
+                                        cameraNumY = (int)(camera.Info.CropMode == 0 ? camera.Info.ImageHeightPixels : camera.Info.ImageHeightCroppedPixels);
 
-                                        case SonyCommon.OUTPUTFORMAT_RGGB:
-                                            camera.OutputMode = SonyCamera.ImageMode.RGGB;
-                                            break;
-                                        case SonyCommon.OUTPUTFORMAT_JPEG:
-                                            camera.OutputMode = SonyCamera.ImageMode.JPEG;
-                                            break;
+                                        switch (defaultReadoutMode)
+                                        {
+                                            case SonyCommon.OUTPUTFORMAT_RGB:
+                                            case SonyCommon.OUTPUTFORMAT_BGR:
+                                                camera.OutputMode = SonyCamera.ImageMode.RGB;
+                                                break;
+
+                                            case SonyCommon.OUTPUTFORMAT_RGGB:
+                                                camera.OutputMode = SonyCamera.ImageMode.RGGB;
+                                                break;
+                                            case SonyCommon.OUTPUTFORMAT_JPEG:
+                                                camera.OutputMode = SonyCamera.ImageMode.JPEG;
+                                                break;
+                                        }
+                                        cameraNumX = (int)camera.Mode.ImageWidthPixels;
+                                        cameraNumY = (int)camera.Mode.ImageHeightPixels;
+
+                                        camera.BulbMode = BulbModeEnable;
+                                        camera.BulbModeTime = BulbModeTime;
                                     }
-                                    cameraNumX = (int)camera.Mode.ImageWidthPixels;
-                                    cameraNumY = (int)camera.Mode.ImageHeightPixels;
-
-                                    camera.BulbMode = BulbModeEnable;
-                                    camera.BulbModeTime = BulbModeTime;
+                                    catch
+                                    {
+                                        camera = null;
+                                        matched.Connected = false;
+                                        throw;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (camera != null)
-                    {
-                        LogMessage("Connected", "Set {0}", value);
-
-                        if (value == camera.Connected)
-                            return;
-
-                        if (value)
+                        if (camera != null)
                         {
-                            LogMessage("Connected Set", "Connecting to camera {0}", deviceId);
-                            camera.Connected = true;
+                            LogMessage("Connected", "Set {0}", value);
+
+                            if (value == camera.Connected)
+                                return;
+
+                            if (value)
+                            {
+                                LogMessage("Connected Set", "Connecting to camera {0}", deviceId);
+                                camera.Connected = true;
+                            }
+                            else
+                            {
+                                LogMessage("Connected Set", "Disconnecting from camera {0}", deviceId);
+                                camera.Connected = false;
+
+                                // Trash the camera in the event the driver id changes
+                                camera = null;
+                            }
                         }
                         else
                         {
-                            LogMessage("Connected Set", "Disconnecting from camera {0}", deviceId);
-                            camera.Connected = false;
-
-                            // Trash the camera in the event the driver id changes
-                            camera = null;
+                            tl.LogMessage("Connected Set", "Camera not yet specified");
                         }
                     }
-                    else
+                    finally
                     {
-                        tl.LogMessage("Connected Set", "Camera not yet specified");
+                        DiagnosticLog.Write(String.Format("Camera.Connected set value={0} connected={1} deviceId={2} elapsedMs={3}", value, camera != null && camera.Connected, deviceId, totalTimer.ElapsedMilliseconds));
                     }
                 }
             }
@@ -1562,6 +1619,7 @@ namespace ASCOM.SonyMirrorless
                 driverProfile.DeviceType = "Camera";
                 tl.Enabled = Convert.ToBoolean(driverProfile.GetValue(driverID, traceStateProfileName, string.Empty, traceStateDefault));
                 deviceId = driverProfile.GetValue(driverID, cameraProfileName, string.Empty, cameraDefault);
+                cameraNameOverride = driverProfile.GetValue(driverID, "Camera Name Override", string.Empty, string.Empty);
                 defaultReadoutMode = Convert.ToInt16(driverProfile.GetValue(driverID, readoutModeDefaultProfileName, string.Empty, readoutModeDefault));
                 UseLiveview = Convert.ToBoolean(driverProfile.GetValue(driverID, useLiveviewProfileName, string.Empty, useLiveviewDefault));
                 Personality = Convert.ToInt16(driverProfile.GetValue(driverID, personalityProfileName, string.Empty, personalityDefault));
@@ -1616,6 +1674,7 @@ namespace ASCOM.SonyMirrorless
                 Registry.SetValue("HKEY_CURRENT_USER\\Software\\retro.kiwi\\SonyMTPCamera.dll", "File Save Path Add Date", SaveRawImageFolderWithDate ? 1 : 0);
                 Registry.SetValue("HKEY_CURRENT_USER\\Software\\retro.kiwi\\SonyMTPCamera.dll", "File Save Path Create Multiple Directories", SaveRawImageCreateMultipleDirectories ? 1 : 0);
 
+                driverProfile.WriteValue(driverID, "Camera Name Override", cameraNameOverride ?? string.Empty);
                 if (deviceId != null)
                 {
                     driverProfile.WriteValue(driverID, cameraProfileName, deviceId.ToString());

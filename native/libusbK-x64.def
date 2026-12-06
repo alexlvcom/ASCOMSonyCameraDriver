@@ -1,0 +1,14 @@
+LIBRARY libusbK.dll
+EXPORTS
+    LstK_Count
+    LstK_FindByVidPid
+    LstK_Free
+    LstK_InitEx
+    LstK_MoveNext
+    UsbK_AbortPipe
+    UsbK_Free
+    UsbK_Init
+    UsbK_QueryPipe
+    UsbK_ReadPipe
+    UsbK_SetPipePolicy
+    UsbK_WritePipe

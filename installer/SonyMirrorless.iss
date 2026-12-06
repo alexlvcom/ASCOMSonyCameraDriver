@@ -7,7 +7,7 @@
 [Setup]
 AppId=SonyMirrorlessDiagnosticUpdate
 AppName=Sony Mirrorless Driver and Sony ISO
-AppVersion=6.4.0.48
+AppVersion=7.0.0.0
 AppPublisher=alexlvcom
 AppPublisherURL=https://github.com/alexlvcom/ASCOMSonyCameraDriver
 DefaultDirName={commoncf64}\ASCOM\Camera
@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=SonyMirrorless-6.4.0.48-Setup
+OutputBaseFilename=SonyMirrorless-7.0.0.0-Setup
 Compression=lzma2
 SolidCompression=yes
 Uninstallable=no
@@ -29,7 +29,7 @@ SetupLogging=yes
 InfoBeforeFile={#PackageDir}\INSTALL.txt
 DisableWelcomePage=no
 [Tasks]
-Name: plugin; Description: "Install Sony ISO 1.2.1 for N.I.N.A. 3.2 (current Windows user)"
+Name: plugin; Description: "Install Sony ISO 1.3.0 for N.I.N.A. 3.2 (current Windows user)"
 [Files]
 Source: "{#PackageDir}\Install-Driver.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#PackageDir}\payload\*"; DestDir: "{tmp}\payload"; Flags: dontcopy recursesubdirs

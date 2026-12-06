@@ -15,10 +15,12 @@
     <Reference Include="NINA.Image"><HintPath>$(NinaDirectory)\NINA.Image.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Nito.AsyncEx.Coordination"><HintPath>$(NinaDirectory)\Nito.AsyncEx.Coordination.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NINA.Plugin"><HintPath>$(NinaDirectory)\NINA.Plugin.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NINA.WPF.Base"><HintPath>$(NinaDirectory)\NINA.WPF.Base.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ASCOM.Common"><HintPath>$(NinaDirectory)\ASCOM.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ASCOM.Alpaca"><HintPath>$(NinaDirectory)\ASCOM.Alpaca.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(NinaDirectory)\CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.ComponentModel.Composition"><HintPath>$(NinaDirectory)\System.ComponentModel.Composition.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(NinaDirectory)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
     <PackageReference Include="System.Text.Json" Version="9.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>

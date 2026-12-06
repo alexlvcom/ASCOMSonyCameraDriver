@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Runtime.InteropServices;
@@ -85,6 +86,26 @@ namespace ASCOM.SonyMirrorless
             m_mode.ImageHeightPixels = m_info.CropMode == 0 ? m_info.ImageHeightPixels : m_info.ImageHeightCroppedPixels;
         }
 
+        internal SonyCamera(DeviceInfo info, UInt32 openHandle) : this(info)
+        {
+            m_handle = openHandle;
+            try
+            {
+                Stopwatch sw = Stopwatch.StartNew();
+                UInt32 hr = GetCameraInfo(m_handle, ref m_resolutions, 0);
+                DiagnosticLog.Write(String.Format("SonyCamera attach handle={0} GetCameraInfo hr=0x{1:X8} elapsedMs={2}", m_handle, hr, sw.ElapsedMilliseconds));
+            }
+            catch
+            {
+                if (m_handle != INVALID_HANDLE_VALUE)
+                {
+                    CloseDevice(m_handle);
+                    m_handle = INVALID_HANDLE_VALUE;
+                }
+                throw;
+            }
+        }
+
         public TraceLogger Logger
         {
             set
@@ -106,8 +127,15 @@ namespace ASCOM.SonyMirrorless
                 {
                     if (m_handle == INVALID_HANDLE_VALUE)
                     {
+                        Stopwatch openSw = Stopwatch.StartNew();
                         m_handle = OpenDevice(m_info.DeviceName);
-                        GetCameraInfo(m_handle, ref m_resolutions, 0);
+                        DiagnosticLog.Write(String.Format("SonyCamera.Connected OpenDevice handle={0} valid={1} elapsedMs={2}", m_handle, m_handle != INVALID_HANDLE_VALUE, openSw.ElapsedMilliseconds));
+                        if (m_handle != INVALID_HANDLE_VALUE)
+                        {
+                            Stopwatch infoSw = Stopwatch.StartNew();
+                            UInt32 hr = GetCameraInfo(m_handle, ref m_resolutions, 0);
+                            DiagnosticLog.Write(String.Format("SonyCamera.Connected GetCameraInfo hr=0x{0:X8} elapsedMs={1}", hr, infoSw.ElapsedMilliseconds));
+                        }
                     }
                 }
                 else
@@ -366,11 +394,17 @@ namespace ASCOM.SonyMirrorless
             }
         }
 
+        internal static string FormatDisplayName(DeviceInfo info)
+        {
+            string serial = (info.SerialNumber ?? "").TrimStart(new char[] { '0' });
+            return String.Format("{0} (s/n: {1})", info.Model, serial);
+        }
+
         public String DisplayName
         {
             get
             {
-                return String.Format("{0} (s/n: {1})", Model, SerialNumber);
+                return FormatDisplayName(m_info);
             }
         }
 
@@ -558,6 +592,17 @@ namespace ASCOM.SonyMirrorless
         {
             PopulatePropertyInfo();
             return m_properties.ContainsKey(id) ? m_properties[id].CurrentValue(m_handle) : new PropertyValue();
+        }
+
+        public string GetFStop()
+        {
+            // PTP FNumber is exposed by the native library as the formatted
+            // value (the wire value is f-number multiplied by 100).
+            PropertyValue value = new PropertyValue();
+            uint result = GetSinglePropertyValue(m_handle, 0x5007, ref value);
+            if (result != 0 || value.Value < 50 || value.Value > 12800)
+                return String.Empty;
+            return value.Text ?? String.Empty;
         }
 
         public void RefreshProperties()
