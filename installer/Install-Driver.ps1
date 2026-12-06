@@ -119,7 +119,7 @@ try {
     }
     [pscustomobject]@{Computer=$env:COMPUTERNAME;Version=[Reflection.AssemblyName]::GetAssemblyName($driver).Version.ToString();PluginInstalled=[bool]$InstallPlugin;Backup=$backup;Finished=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content (Join-Path $backup 'result.json')
     "SUCCESS. Backup and rollback: $backup"
-    "SUCCESS. Driver 7.0.0.0. Sony ISO plugin selected: $InstallPlugin"
+    "SUCCESS. Driver 7.0.0.1. Sony ISO plugin selected: $InstallPlugin"
     exit 0
 } catch {
     ($_.Exception.Message + [Environment]::NewLine + $_.InvocationInfo.PositionMessage) | Set-Content -LiteralPath $errorFile -Encoding UTF8

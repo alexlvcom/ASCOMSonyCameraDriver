@@ -25,41 +25,177 @@ namespace ASCOM.SonyMirrorless
         internal short m_bulbModeTime = 1;
         internal short m_desiredGain = -1;
         private ArrayList m_gains = new ArrayList();
+        private const uint ErrorTimeout = 1460;
+        private const uint FileFormatProperty = 0xd253;
+        private const uint LegacyCompressionProperty = 0x5004;
+        private const uint LegacyRawFormat = 0x10;
+        private const uint LegacyFineJpegFormat = 0x03;
+        private const uint ShutterSpeedProperty = 0xd20d;
+        private const uint RemoteImageSizeProperty = 0xd268;
+        private const uint OriginalRemoteImageSize = 1;
+        private const uint SmallRemoteImageSize = 2;
         private uint? m_restoreFormat;
+        private uint m_restoreFormatProperty;
+        private bool m_restoreRemoteImageSize;
         internal int PixelMaxADU { get { return (1 << (int)m_info.BitsPerPixel) - 1; } }
 
-        private uint ReadFileFormat()
+        private bool IsPropertyValue(uint property, uint expected)
         {
-            PropertyValue value = new PropertyValue();
-            uint result = GetSinglePropertyValue(m_handle, 0xd253, ref value);
-            if (result != ERROR_SUCCESS)
-                throw new ASCOM.DriverException("Automatic RAW/JPEG switching requires the updated SonyMTPCamera native library and a supported Sony camera.");
-            return value.Value;
+            var value = new PropertyValue();
+            return GetSinglePropertyValue(m_handle, property, ref value) == ERROR_SUCCESS && value.Value == expected;
         }
 
-        private void SetFileFormat(uint format)
+        private void SetVerifiedProperty(uint property, uint value, string description, string failureMessage)
         {
-            if (ReadFileFormat() == format) return;
-            uint result = SetPropertyValue(m_handle, 0xd253, format);
-            if (result != ERROR_SUCCESS)
-                throw new ASCOM.DriverException(String.Format("Unable to set camera file format: 0x{0:X8}", result));
-            for (int attempt = 0; attempt < 20; attempt++)
+            if (IsPropertyValue(property, value)) return;
+            if (SetPropertyValue(m_handle, property, value) == ERROR_SUCCESS)
             {
-                System.Threading.Thread.Sleep(100);
-                if (ReadFileFormat() == format)
+                for (int attempt = 0; attempt < 20; attempt++)
                 {
-                    DiagnosticLog.Write("Camera file format verified=" + format);
-                    return;
+                    System.Threading.Thread.Sleep(100);
+                    if (IsPropertyValue(property, value))
+                    {
+                        DiagnosticLog.Write("Camera " + description + " verified=" + value);
+                        return;
+                    }
                 }
             }
-            throw new ASCOM.DriverException("The camera did not accept the requested RAW/JPEG format. Exposure was not started.");
+            throw new ASCOM.DriverException(failureMessage);
         }
 
-        private void RestoreFileFormat()
+        private void SetFileFormat(uint property, uint format)
         {
-            if (!m_restoreFormat.HasValue) return;
-            SetFileFormat(m_restoreFormat.Value);
-            m_restoreFormat = null;
+            SetVerifiedProperty(property, format, "file format",
+                "The camera did not accept the requested RAW or preview format.");
+        }
+
+        private void UseOriginalRemoteImageSize()
+        {
+            if (!IsPropertyValue(RemoteImageSizeProperty, SmallRemoteImageSize)) return;
+            m_restoreRemoteImageSize = true;
+            SetVerifiedProperty(RemoteImageSizeProperty, OriginalRemoteImageSize, "remote image size",
+                "The camera is set to transfer 2M images. Set Remote Shoot Setting > Save Image Size to Original on the camera to transfer full-size frames.");
+        }
+
+        private uint GetPreviewFileFormat(uint currentFormat)
+        {
+            const uint jpeg = 3;
+            const uint heif = 5;
+            if (currentFormat == 4 || currentFormat == heif) return heif;
+
+            var descriptor = new PropertyDescriptor();
+            if (GetPropertyDescriptor(m_handle, FileFormatProperty, ref descriptor) != ERROR_SUCCESS)
+                return jpeg;
+
+            bool hasHeif = false;
+            for (uint index = 0; index < descriptor.ValueCount; index++)
+            {
+                var option = new PropertyValueOption();
+                if (GetPropertyValueOption(m_handle, FileFormatProperty, ref option, index) != ERROR_SUCCESS) continue;
+                if (option.Value == jpeg) return jpeg;
+                if (option.Value == heif) hasHeif = true;
+            }
+            return hasHeif ? heif : jpeg;
+        }
+
+        private bool SupportsLegacyJpegAndRaw()
+        {
+            var descriptor = new PropertyDescriptor();
+            if (GetPropertyDescriptor(m_handle, LegacyCompressionProperty, ref descriptor) != ERROR_SUCCESS)
+                return false;
+
+            bool hasRaw = false;
+            bool hasFineJpeg = false;
+            for (uint index = 0; index < descriptor.ValueCount; index++)
+            {
+                var option = new PropertyValueOption();
+                if (GetPropertyValueOption(m_handle, LegacyCompressionProperty, ref option, index) != ERROR_SUCCESS) continue;
+                if (option.Value == LegacyRawFormat) hasRaw = true;
+                if (option.Value == LegacyFineJpegFormat) hasFineJpeg = true;
+            }
+            return hasRaw && hasFineJpeg;
+        }
+
+        private void PrepareFileFormat()
+        {
+            bool preview = m_outputMode == ImageMode.JPEG;
+            var format = new PropertyValue();
+            uint property = FileFormatProperty;
+            uint desired;
+            if (GetSinglePropertyValue(m_handle, property, ref format) == ERROR_SUCCESS)
+                desired = preview ? GetPreviewFileFormat(format.Value) : 1u;
+            else if (SupportsLegacyJpegAndRaw() && GetSinglePropertyValue(m_handle, LegacyCompressionProperty, ref format) == ERROR_SUCCESS)
+            {
+                property = LegacyCompressionProperty;
+                desired = preview ? LegacyFineJpegFormat : LegacyRawFormat;
+            }
+            else
+            {
+                if (preview)
+                    throw new ASCOM.DriverException("This camera does not expose a supported file format control for automatic JPEG or HEIF preview.");
+                return;
+            }
+
+            if (format.Value == desired) return;
+            m_restoreFormat = format.Value;
+            m_restoreFormatProperty = property;
+            SetFileFormat(property, desired);
+        }
+
+        private void RestoreCaptureSettings()
+        {
+            try
+            {
+                if (m_restoreRemoteImageSize)
+                {
+                    SetVerifiedProperty(RemoteImageSizeProperty, SmallRemoteImageSize, "remote image size",
+                        "The camera did not restore its previous 2M remote transfer setting.");
+                    m_restoreRemoteImageSize = false;
+                }
+            }
+            finally
+            {
+                if (m_restoreFormat.HasValue)
+                {
+                    SetFileFormat(m_restoreFormatProperty, m_restoreFormat.Value);
+                    m_restoreFormat = null;
+                }
+            }
+        }
+
+        private static bool SameShutterSpeed(uint actual, uint expected)
+        {
+            if (actual == expected) return true;
+            if (actual == 0 || expected == 0 || (actual & 0xffff) == 0 || (expected & 0xffff) == 0)
+                return false;
+            return (ulong)(actual >> 16) * (expected & 0xffff) == (ulong)(expected >> 16) * (actual & 0xffff);
+        }
+
+        private void SetCaptureExposure(double duration)
+        {
+            bool bulb = duration > m_bulbModeTime;
+            var requested = new PropertyValue();
+            var actual = new PropertyValue();
+            uint setResult = SetExposureTime(m_handle, bulb ? 0f : (float)duration, ref requested);
+            uint readResult = ERROR_SUCCESS;
+            bool verified = false;
+            for (int attempt = 0; setResult == ERROR_SUCCESS && attempt < 20; attempt++)
+            {
+                readResult = GetSinglePropertyValue(m_handle, ShutterSpeedProperty, ref actual);
+                if (readResult == ERROR_SUCCESS)
+                {
+                    verified = bulb ? actual.Value == 0
+                        : requested.Id == ShutterSpeedProperty ? SameShutterSpeed(actual.Value, requested.Value) : actual.Value != 0;
+                    if (verified) break;
+                }
+                System.Threading.Thread.Sleep(100);
+            }
+            DiagnosticLog.Write(String.Format("SetExposureTime result=0x{0:X8} readResult=0x{1:X8} requested=0x{2:X8} shutter=0x{3:X8} requireBulb={4} verified={5}",
+                setResult, readResult, requested.Value, actual.Value, bulb, verified));
+            if (!verified)
+                throw new ASCOM.DriverException(bulb
+                    ? "The camera did not switch to BULB. Check the camera's shutter mode before retrying."
+                    : String.Format("The camera did not confirm the requested exposure of {0:G} s. Check the shutter speed on the camera before retrying.", duration));
         }
 
         public enum ImageMode
@@ -145,7 +281,7 @@ namespace ASCOM.SonyMirrorless
                         try
                         {
                             StopCapture();
-                            RestoreFileFormat();
+                            RestoreCaptureSettings();
                         }
                         finally { CloseDevice(m_handle); m_handle = INVALID_HANDLE_VALUE; }
                     }
@@ -260,39 +396,22 @@ namespace ASCOM.SonyMirrorless
             }
             else
             {
-                RestoreFileFormat();
+                RestoreCaptureSettings();
                 try
                 {
-                    PropertyValue format = new PropertyValue();
-                    uint formatResult = GetSinglePropertyValue(m_handle, 0xd253, ref format);
-                    if (formatResult == ERROR_SUCCESS)
-                    {
-                        uint desired = m_outputMode == ImageMode.JPEG ? 3u : 1u;
-                        if (format.Value != desired)
-                        {
-                            m_restoreFormat = format.Value;
-                            SetFileFormat(desired);
-                        }
-                    }
-                    else if (m_outputMode == ImageMode.JPEG)
-                        throw new ASCOM.DriverException("Automatic JPEG capture requires the updated SonyMTPCamera native library and a supported Sony camera.");
-                    // Older cameras without the separate format property retain
-                    // their existing RAW capture behavior.
+                    PrepareFileFormat();
+                    UseOriginalRemoteImageSize();
                 }
-                catch { RestoreFileFormat(); throw; }
+                catch
+                {
+                    try { RestoreCaptureSettings(); }
+                    catch (Exception restoreError) { DiagnosticLog.Write("Camera setting restoration failed: " + restoreError); }
+                    throw;
+                }
                 try
                 {
                     if (m_bulbMode)
-                    {
-                        PropertyValue pv = new PropertyValue();
-                        bool requireBulb = duration > m_bulbModeTime;
-                        UInt32 setResult = SetExposureTime(m_handle, (float)(requireBulb ? 0 : duration), ref pv);
-                        PropertyValue actual = new PropertyValue();
-                        UInt32 readResult = GetSinglePropertyValue(m_handle, 0xd20d, ref actual);
-                        DiagnosticLog.Write(String.Format("SetExposureTime result=0x{0:X8} readResult=0x{1:X8} shutter=0x{2:X8} requireBulb={3}", setResult, readResult, actual.Value, requireBulb));
-                        if (setResult != ERROR_SUCCESS || readResult != ERROR_SUCCESS || (requireBulb && actual.Value != 0))
-                            throw new ASCOM.DriverException("Unable to set the requested exposure. Check that the camera supports BULB in its current shutter mode.");
-                    }
+                        SetCaptureExposure(duration);
 
                     if (m_desiredGain != -1 && Gains.Count > 0)
                     {
@@ -317,13 +436,15 @@ namespace ASCOM.SonyMirrorless
                     DiagnosticLog.Write("StartCapture native call entering");
                     UInt32 result = StartCapture(m_handle, ref info);
                     DiagnosticLog.Write(String.Format("StartCapture returned 0x{0:X8}, status={1}", result, info.Status));
+                    if (result == ErrorTimeout)
+                        throw new ASCOM.DriverException("The camera still has a previous frame in its buffer. Wait for the camera to finish saving, then retry. If it stays busy, reconnect the camera.");
                     if (result != ERROR_SUCCESS)
                         throw new ASCOM.DriverException(String.Format("Native StartCapture failed: 0x{0:X8}", result));
                     m_lastImage = new SonyImage(m_handle, info, personality, readoutMode, m_logger, (int)Mode.ImageWidthPixels, (int)Mode.ImageHeightPixels, PixelMaxADU);
                 }
                 catch
                 {
-                    try { RestoreFileFormat(); }
+                    try { RestoreCaptureSettings(); }
                     catch (Exception restoreError) { DiagnosticLog.Write("Format restoration failed after capture error: " + restoreError); }
                     throw;
                 }
@@ -341,7 +462,7 @@ namespace ASCOM.SonyMirrorless
                     throw new ASCOM.DriverException(String.Format("Native CancelCapture failed: 0x{0:X8}", result));
                 m_lastImage.Status = SonyImage.ImageStatus.Cancelled;
             }
-            RestoreFileFormat();
+            RestoreCaptureSettings();
         }
 
         public CameraInfo Resolutions
@@ -369,11 +490,16 @@ namespace ASCOM.SonyMirrorless
                 if (m_lastImage == null) return false;
                 SonyImage.ImageStatus status;
                 try { status = m_lastImage.Status; }
-                catch { RestoreFileFormat(); throw; }
+                catch
+                {
+                    try { RestoreCaptureSettings(); }
+                    catch (Exception restoreError) { DiagnosticLog.Write("Camera setting restoration failed: " + restoreError); }
+                    throw;
+                }
                 if (status == SonyImage.ImageStatus.Ready || status == SonyImage.ImageStatus.Failed || status == SonyImage.ImageStatus.Cancelled)
-                    RestoreFileFormat();
+                    RestoreCaptureSettings();
                 if (status == SonyImage.ImageStatus.Failed)
-                    throw new ASCOM.DriverException("Camera capture failed. Check that the camera file format matches the driver's RAW or JPEG Preview setting.");
+                    throw new ASCOM.DriverException(m_lastImage.FailureMessage ?? "The camera could not complete the capture.");
                 return status == SonyImage.ImageStatus.Ready;
             }
         }

@@ -29,8 +29,10 @@ try {
     if ($LASTEXITCODE) { throw 'Fast USB patch check failed.' }
     & git apply (Join-Path $PSScriptRoot 'native\fast-libusbk.patch')
     if ($LASTEXITCODE) { throw 'Fast USB patch failed.' }
+    & git apply (Join-Path $PSScriptRoot 'native\heif-preview.patch')
+    if ($LASTEXITCODE) { throw 'HEIF preview patch failed.' }
     $rc = Join-Path $root 'SonyMTPCamera\Version.rc'
-    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,30').Replace('1.0.1.21','1.0.1.30')
+    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,31').Replace('1.0.1.21','1.0.1.31')
     [IO.File]::WriteAllText($rc,$text,[Text.Encoding]::Unicode)
     $usbLib = Join-Path $root 'SonyMTPCamera\libUSBK'
     $usbDef = Join-Path $PSScriptRoot 'native\libusbK-x64.def'

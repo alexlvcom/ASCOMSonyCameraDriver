@@ -48,7 +48,7 @@ $info.Width=64; $info.Height=64
 $info.ImageData=[Runtime.InteropServices.Marshal]::AllocCoTaskMem($jpeg.Length)
 [Runtime.InteropServices.Marshal]::Copy($jpeg,0,$info.ImageData,$jpeg.Length)
 $image=[Activator]::CreateInstance($imageType,[object[]]@([uint32]0,$info,[int]2,[int16]3,$null,[int]64,[int]64,[int]255))
-$original=$imageType.GetField('OriginalJpeg',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($image)
+$original=$imageType.GetField('OriginalPreview',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($image)
 if([Convert]::ToBase64String($original) -ne [Convert]::ToBase64String($jpeg)){throw 'Original compressed JPEG was not retained after conversion'}
 'PASS: original compressed JPEG bytes retained for snapshot saving.'
 foreach($sample in @(@(16,16,54),@(48,16,183),@(16,48,19),@(48,48,255))){

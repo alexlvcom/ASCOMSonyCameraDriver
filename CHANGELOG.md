@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.0.1 — 2026-12-06
+
+- Sony ISO 1.3.1 saves the original full-size `.jpg` or `.HIF` from N.I.N.A. snapshots. Select JPEG or HEIF on the camera and use image size L. HEIF preview decoding uses the Windows HEIF and HEVC extensions.
+- Switch the camera to the capture format and request original-size USB transfers when the camera reports 2M. Restore both settings after capture. Support JPEG and RAW switching on older cameras that expose Sony's legacy compression property.
+- Scan when setup opens and list only cameras found by the latest scan. Select a sole camera automatically and show the scan status on its own line. The native driver reads the model from Windows and uses the USB transport bound to the camera.
+- Verify the shutter setting before release when automatic exposure control is enabled. Report capture errors to N.I.N.A. and limit the wait for old frames in the camera buffer.
+- Physical checks covered A7 III JPEG and RAW via Windows WPD, A7 IV HEIF and RAW via libusbK, and A7R V full-size JPEG and RAW with the camera's remote transfer setting at 2M.
+
 ## 7.0.0.0 — 2026-12-06
 
 - Driver setup opens immediately and can refresh the list of cameras in the background. Set a custom camera name or use the detected Sony model for `$$CAMERA$$`.

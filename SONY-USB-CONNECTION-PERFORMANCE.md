@@ -13,8 +13,10 @@ RAW capture and metadata transfer were verified with the ILCE-1 on libusbK.
 
 ## USB driver selection
 
-The fast route is available for the ILCE-1 in a 64-bit ASCOM client. Install
-the Sony USB driver from the Windows Camera Remote SDK package separately.
+In 7.0.0.1 and later, 64-bit clients read the camera model from Windows and
+use the same camera profiles as Microsoft WPD. Windows driver binding determines
+which route is used. Install the Sony USB driver
+from the Windows Camera Remote SDK package separately.
 The original Sony ASCOM driver and ASCOM Platform are prerequisites for the
 update installer. Microsoft WPD remains available for regular MTP access
 and for applications that need it.

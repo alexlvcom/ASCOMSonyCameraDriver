@@ -2,11 +2,11 @@
 
 ASCOM Driver for Sony Cameras
 
-See [CHANGELOG.md](CHANGELOG.md) for the complete 2026-11-15 change list and known limits.
+See [CHANGELOG.md](CHANGELOG.md) for release history.
 
-## Windows release 7.0.0.0
+## Windows release 7.0.0.1
 
-Driver 7.0.0.0 includes Sony ISO plugin 1.3.0 as an optional component. N.I.N.A.'s
+Driver 7.0.0.1 includes Sony ISO plugin 1.3.1 as an optional component. N.I.N.A.'s
 camera chooser shows **Sony Mirrorless Camera**. The plugin keeps the same equipment ID,
 so saved profiles still refer to it. The ASCOM driver also works with other
 ASCOM applications.
@@ -17,24 +17,23 @@ peak. See [the pattern list](NinaSonyIso/README.md#sony-lens-aperture). RAW
 metadata requires ExifTool. FITS headers include the Sony settings and the
 available EXIF and MakerNotes under the `SONY` prefix. See [FITS fields](NinaSonyIso/README.md#sony-metadata-in-fits).
 
-The fast USB path requires the separate Sony USB driver from Camera Remote SDK
-2.02. With it, driver 7.0.0.0 connected in 654 ms after Windows detected the
-ILCE-1 in a cold test. Microsoft WPD
-remains available as a fallback and took about 31 seconds on first connection.
-Switch the USB driver separately from the ASCOM installer.
+On the camera, select **PC Remote** or **Remote Shooting** as the USB connection
+mode. The driver uses Microsoft WPD or the separate Sony libusbK USB driver
+from Camera Remote SDK 2.02, depending on which Windows has bound to the camera.
+The libusbK path requires a 64-bit ASCOM client. Switch the Windows USB driver
+separately from the ASCOM installer.
 See [Sony USB connection performance](SONY-USB-CONNECTION-PERFORMANCE.md)
 for the measurements and steps to restore WPD.
 
 ## Camera name and setup
 
-Driver 7.0.0.0 and Sony ISO 1.3.0 use the connected model for N.I.N.A.'s
+The driver and Sony ISO use the connected model for N.I.N.A.'s
 `$$CAMERA$$` file pattern. To use a custom name, open **Equipment → Camera →
 Sony Mirrorless Camera → Setup**, clear **Camera name: Automatic**, enter
 the name, and choose **OK**. The next connection will use that name.
 
-Setup immediately shows the saved camera. Click **Refresh** to look for other
-connected Sony cameras. Setup starts discovery automatically if no camera
-has been saved yet.
+Setup scans for cameras when it opens. The list shows the cameras from that
+scan. Click **Refresh** after swapping cameras.
 
 ## Windows driver 6.4.0.48 and Sony ISO 1.2.1
 
@@ -66,17 +65,22 @@ Normal analyzes a smaller image and may detect fewer faint stars. Validate star
 detection on actual sky images before using it for focusing. These timings do
 not establish that the historical intermittent download/crash issue is fixed.
 
-N.I.N.A. can use JPEG snapshots and RAW science frames without a custom build.
-Select **JPEG - Test frames (Full size, Mono)** for snapshots and
+N.I.N.A. can use JPEG or HEIF snapshots alongside RAW science frames. Select
+**JPEG / HEIF - Test frames (Full size, Mono)** for snapshots and
 **RAW - Science frames** for normal images in N.I.N.A.'s camera settings.
 The driver's **App Settings → Default Capture Format** sets the initial mode.
 N.I.N.A.'s per-capture readout selection takes precedence.
 
-Leave the camera in **RAW**, with JPEG size **L** configured. The driver switches
-the camera to JPEG before a JPEG exposure, verifies the setting, and restores
-RAW after download. RAW readout selects RAW before exposing. Format restoration
-also runs on handled errors and disconnect. A process crash or unplugged camera
-can prevent restoration; check the camera's format after either event.
+Leave the camera in **RAW** and set the camera's JPEG or HEIF size to **L**.
+The driver uses the compressed format the camera offers for preview, verifies
+it before exposure, and restores the previous format after download. RAW
+readout selects RAW before exposing. Format restoration also runs on handled
+errors and disconnect. A process crash or unplugged camera can prevent
+restoration; check the camera's format after either event. HEIF preview decoding
+requires Windows HEIF Image Extensions and HEVC Video Extensions. The driver
+requests original-size transfers for RAW and previews when the camera reports
+2M and then restores the camera setting.
+
 JPEG is decoded to monochrome pixels without a Bayer mosaic. Its 8-bit source
 values are scaled into the RAW numeric range (0..16383 for the tested A1).
 This preserves a shared RAW bit-depth setting in N.I.N.A.; it does not add precision.
@@ -136,12 +140,12 @@ ASCOM Platform must already be installed. The target is full .NET Framework 4.0:
 the installed ASCOM utilities require System.Web.Extensions, which Client Profile
 does not provide. COM registration is disabled during builds.
 
-Automatic format selection requires native **SonyMTPCamera 1.0.1.22** from
+This release uses native **SonyMTPCamera 1.0.1.31** from
 `build-native-windows.ps1`. It applies [the native patch](native/automatic-format.patch)
 to pinned upstream commit `21f469f6d2e9516ec4896eaa0ec9c45c4e96d92d`.
 The patch negotiates Sony protocol 300, bounds-checks/skips newer property types,
 handles absent properties, and uses direct ISO/shutter writes when advertised.
-The managed driver verifies ISO readback before exposing. The native build needs
+The managed driver verifies ISO and automatic shutter speed before exposing. The native build needs
 Visual Studio 2022 C++ Build Tools and Windows SDK 10.0.22621.0. It preserves the
 installed LibRaw/turbojpeg binaries and checks the x86 LibRaw import source hash.
 Native upstream C4251/C4267 and pointer conversion warnings remain visible in
@@ -167,7 +171,7 @@ The historical Inno Setup script still contains the original developer's paths
 and versions. The current update installer is built with `build-installer.ps1`
 and `installer/SonyMirrorless.iss`. For this release, run `build-windows.ps1`,
 `build-native-windows.ps1` and `build-nina-plugin.ps1` first. Output is in
-`build/SonyMirrorless-7.0.0.0`.
+`build/SonyMirrorless-7.0.0.1`.
 It updates an existing Sony driver, optionally installs Sony ISO for the current
 Windows user, verifies payload hashes, and backs up driver files and ASCOM
 settings under `%PROGRAMDATA%\ASCOM\SonyMirrorless\InstallHistory`. It checks

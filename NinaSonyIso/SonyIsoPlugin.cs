@@ -49,7 +49,7 @@ public sealed class SonyIsoPlugin : PluginManifest, IPluginManifest {
         this.profiles = profiles;
         Name = "Sony Mirrorless Camera";
         Identifier = "a6c54b70-5a46-4496-a185-a843a84ee261";
-        Version = new PluginVersion("1.3.0.0");
+        Version = new PluginVersion("1.3.1.0");
         MinimumApplicationVersion = new PluginVersion("3.2.0.9001");
         Author = "alexlvcom";
         Homepage = Repository = "https://github.com/alexlvcom/ASCOMSonyCameraDriver";

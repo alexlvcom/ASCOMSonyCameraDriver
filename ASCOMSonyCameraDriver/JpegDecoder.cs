@@ -17,7 +17,7 @@ namespace ASCOM.SonyMirrorless
             using (var source = new Bitmap(stream))
             {
                 if (source.Width != expectedWidth || source.Height != expectedHeight)
-                    throw new InvalidDataException(String.Format("JPEG size is {0} x {1}; expected full size {2} x {3}. Select JPEG size L on the camera, then reconnect.", source.Width, source.Height, expectedWidth, expectedHeight));
+                    throw new InvalidDataException(String.Format("JPEG size is {0} x {1}; expected full size {2} x {3}. On the camera, set Remote Shoot Setting > Save Image Size to Original and JPEG Image Size to L.", source.Width, source.Height, expectedWidth, expectedHeight));
                 if ((long)source.Width * source.Height > Int32.MaxValue / sizeof(int))
                     throw new InvalidDataException("JPEG dimensions exceed the supported array size.");
                 // JPEG normally decodes directly to 24bpp. Avoid an extra full-frame render.

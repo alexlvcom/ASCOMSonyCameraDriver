@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.0'
+$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.1'
 $package = Join-Path $output 'package'
 $payload = Join-Path $package 'payload'
 $native = Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeFastUsb'
@@ -19,16 +19,16 @@ Copy-Item "$PSScriptRoot\ASCOMSonyCameraDriver\License Info.txt" "$payload\licen
 $source = Get-Content "$native\source-path.txt"
 Copy-Item "$source\LICENSE" "$payload\licenses\SonyCamera-GPL3.txt" -Force
 @'
-Sony Mirrorless 7.0.0.0 / Sony ISO plugin 1.3.0
+Sony Mirrorless 7.0.0.1 / Sony ISO plugin 1.3.1
 
 Close N.I.N.A. and other ASCOM camera clients before setup.
 Requires Windows x64, ASCOM Platform 6.4+, the original Sony Mirrorless driver,
-and an already configured Sony USB
-connection. Tested with ASCOM 7.1 and N.I.N.A. 3.2.0.9001.
+and a Sony USB connection in PC Remote or Remote Shooting mode.
+Tested with ASCOM 7.1 and N.I.N.A. 3.2.0.9001.
 Sony ISO adds $$SONY_ISO$$, $$SONY_FILENAME$$ and $$SONY_FSTOP$$ to N.I.N.A. file patterns.
 Sony capture metadata is also included in FITS headers under the SONY prefix.
 
-Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.30 and the exact
+Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.31 and the exact
 LibRaw/turbojpeg dependencies used on the tested PC. Microsoft-signed Visual C++
 runtime installers are included and run only if needed.
 Existing driver files and ASCOM settings are backed up before replacement.
@@ -43,24 +43,49 @@ The resulting path must be Sony ISO\NINA.Plugin.SonyISO.dll.
 
 In N.I.N.A. select Sony Mirrorless Camera. Gain values are ISO numbers:
 old gain 18 -> ISO 2500; 0 -> AUTO. Update old sequences/templates manually.
-Select JPEG - Test frames for snapshots and RAW - Science frames for sequences.
-Imaging Save ON writes original camera JPEG for JPEG snapshots. RAW saves as FITS.
-Keep the camera's JPEG size L. This preserves full resolution for plate solving.
-Original intermittent download/crash behavior is NOT proven fixed.
-Setup now opens as an owned dialog above the calling application.
-Fast USB connection needs the Sony USB driver from Camera Remote SDK 2.02.
-With Microsoft WPD selected, the existing connection path remains available.
-The Sony USB driver is not installed by this setup.
+Select JPEG / HEIF - Test frames for snapshots and RAW - Science frames for sequences.
+Imaging Save ON writes original camera .jpg or .HIF snapshots. RAW saves as FITS.
+Keep the camera's JPEG or HEIF size L. HEIF needs the Windows HEIF and HEVC extensions.
+Setup lists the cameras from its most recent scan. Use Refresh after swapping cameras.
+The installer preserves the current Windows USB driver. The optional libusbK
+transport uses the separate Sony USB driver from Camera Remote SDK 2.02.
+Native code can also use the Microsoft WPD driver.
 '@ | Set-Content "$package\INSTALL.txt" -Encoding UTF8
 Get-ChildItem $payload -File -Recurse | Where-Object {$_.FullName -ne "$payload\manifest.json"} | ForEach-Object { [pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-FileHash -LiteralPath $_.FullName).Hash} } | ConvertTo-Json | Set-Content "$payload\manifest.json"
 $iscc = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
 if (!(Test-Path $iscc)) { throw 'Inno Setup 6 compiler is required.' }
 & $iscc "/DPackageDir=$package" "/DOutputDir=$output" "$PSScriptRoot\installer\SonyMirrorless.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
-Copy-Item "$PSScriptRoot\artifacts\SonyISO-1.3.0-NINA3.2.zip" $output -Force
+Copy-Item "$PSScriptRoot\artifacts\SonyISO-1.3.1-NINA3.2.zip" $output -Force
 Copy-Item "$package\INSTALL.txt" $output -Force
-& { foreach ($asset in @('SonyMirrorless-7.0.0.0-Setup.exe', 'SonyISO-1.3.0-NINA3.2.zip', 'INSTALL.txt')) {
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$nativeSourceAsset = 'SonyMTPCamera-1.0.1.31-Source.zip'
+$archivePath = Join-Path $output $nativeSourceAsset
+$temporaryArchive = Join-Path $output ([Guid]::NewGuid().ToString('N') + '.zip')
+$commit = git -C $PSScriptRoot rev-parse HEAD
+if ($LASTEXITCODE) { throw 'Could not identify the release commit.' }
+$archive = [IO.Compression.ZipFile]::Open($temporaryArchive, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    $sourceExtensions = @('.c', '.cpp', '.cs', '.def', '.filters', '.h', '.hpp', '.md', '.rc', '.sln', '.txt', '.vcxproj', '.xml')
+    foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File) {
+        if ($file.Name -ne 'LICENSE' -and $file.Extension -notin $sourceExtensions) { continue }
+        $relative = $file.FullName.Substring($source.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, "SonyMTPCamera-source/$relative")
+    }
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $PSScriptRoot 'build-native-windows.ps1'), 'Build-recipe/build-native-windows.ps1')
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'native') -File) {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, ('Build-recipe/native/' + $file.Name))
+    }
+    $writer = [IO.StreamWriter]::new($archive.CreateEntry('SOURCE.txt').Open())
+    try {
+        $writer.WriteLine('SonyMTPCamera 1.0.1.31 corresponding source and build recipe.')
+        $writer.WriteLine("Driver release commit $commit in github.com/alexlvcom/ASCOMSonyCameraDriver.")
+        $writer.WriteLine('The source tree has the accompanying patches applied. The build recipe fetches the pinned upstream tree and applies them.')
+    } finally { $writer.Dispose() }
+} finally { $archive.Dispose() }
+Move-Item -LiteralPath $temporaryArchive -Destination $archivePath -Force
+& { foreach ($asset in @('SonyMirrorless-7.0.0.1-Setup.exe', 'SonyISO-1.3.1-NINA3.2.zip', $nativeSourceAsset, 'INSTALL.txt')) {
     $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset)).Hash
     "$hash  $asset"
 } } | Set-Content "$output\SHA256SUMS.txt"
-"Installer and plugin: $output"
+"Installer, plugin and native source: $output"

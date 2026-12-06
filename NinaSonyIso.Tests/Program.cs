@@ -42,7 +42,7 @@ internal static class Program {
         try { new IsoMap(new[] { "AUTO", "0" }); } catch (InvalidOperationException) { invalid = true; }
         Check(invalid, "Ambiguous ISO list accepted");
         var cameraInterface = typeof(SonyIsoCamera).GetInterfaceMap(typeof(ICamera));
-        foreach (string member in new[] { "get_Gain", "set_Gain", "get_Gains", "get_GainMin", "get_GainMax", "StartExposure", "DownloadExposure" }) {
+        foreach (string member in new[] { "get_Gain", "set_Gain", "get_Gains", "get_GainMin", "get_GainMax", "StartExposure", "WaitUntilExposureIsReady", "DownloadExposure" }) {
             int index = Array.FindIndex(cameraInterface.InterfaceMethods, x => x.Name == member);
             Check(index >= 0 && cameraInterface.TargetMethods[index].DeclaringType == typeof(SonyIsoCamera), "NINA interface bypasses ISO adapter: " + member);
         }
@@ -214,7 +214,7 @@ internal static class Program {
         string directory = Path.Combine(Path.GetTempPath(), "SonyIso-save-test-" + Guid.NewGuid().ToString("N"));
         byte[] bytes = {0xff,0xd8,1,2,3,4,0xff,0xd9};
         IImageData inner = DispatchProxy.Create<IImageData, SaveProxy>();
-        var jpeg = new JpegSnapshotData(inner, bytes);
+        var jpeg = new SnapshotImageData(inner, bytes, false);
         var info = new FileSaveInfo { FilePath = directory, FilePattern = "Snapshot/test", FileType = NINA.Core.Enum.FileTypeEnum.FITS };
         string first = await jpeg.SaveToDisk(info, CancellationToken.None, false);
         info.FilePattern = "Snapshot/$$SONY_FILENAME$$";
@@ -239,8 +239,15 @@ internal static class Program {
         Check(rejected && !Directory.GetFiles(directory,"*.tmp",SearchOption.AllDirectories).Any(), "Cancelled save left a partial file");
         IExposureData exposure = DispatchProxy.Create<IExposureData, ExposureProxy>();
         ((ExposureProxy)(object)exposure).Image = inner;
-        var wrapped = new JpegExposureData(exposure, bytes);
-        Check(await wrapped.ToImageData(null!, CancellationToken.None) is JpegSnapshotData, "Exposure conversion lost JPEG saving");
+        var wrapped = new SnapshotExposureData(exposure, bytes, false);
+        Check(await wrapped.ToImageData(null!, CancellationToken.None) is SnapshotImageData, "Exposure conversion lost JPEG saving");
+        byte[] heif = { 0, 0, 0, 16, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'h', (byte)'e', (byte)'i', (byte)'x', 0, 0, 0, 0 };
+        var heifExposure = SnapshotExposureData.FromDataUri(exposure, "data:image/heif;base64," + Convert.ToBase64String(heif));
+        var heifImage = await heifExposure.ToImageData(null!, CancellationToken.None);
+        string heifPath = await heifImage.SaveToDisk(info, CancellationToken.None, false);
+        string heifCollision = await heifImage.SaveToDisk(info, CancellationToken.None, false);
+        Check(heifPath.EndsWith(".HIF") && heifCollision.EndsWith("_1.HIF") && File.ReadAllBytes(heifPath).SequenceEqual(heif), "Original HEIF save or collision handling failed");
+        Console.WriteLine("PASS: HEIF snapshot preserves its original bytes and .HIF extension.");
         Console.WriteLine("PASS: original JPEG bytes, .jpg paths, collisions, cancellation, no FITS, unchanged global format and explicit export.");
     }
 }

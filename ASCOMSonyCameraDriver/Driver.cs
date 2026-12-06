@@ -188,7 +188,7 @@ namespace ASCOM.SonyMirrorless
         {
             get
             {
-                return new ArrayList { "Sony.GetLastJpeg", "Sony.GetLastFilename", "Sony.GetCameraName", "Sony.GetFStop", "Sony.GetLastRawHeader", "Sony.GetLastRawPeak" };
+                return new ArrayList { "Sony.GetLastJpeg", "Sony.GetLastPreview", "Sony.GetLastFilename", "Sony.GetCameraName", "Sony.GetFStop", "Sony.GetLastRawHeader", "Sony.GetLastRawPeak" };
             }
         }
 
@@ -223,15 +223,18 @@ namespace ASCOM.SonyMirrorless
                     return camera.GetFStop();
                 }
             }
-            if (String.Equals(actionName, "Sony.GetLastJpeg", StringComparison.OrdinalIgnoreCase))
+            bool wantsPreview = String.Equals(actionName, "Sony.GetLastPreview", StringComparison.OrdinalIgnoreCase);
+            if (wantsPreview || String.Equals(actionName, "Sony.GetLastJpeg", StringComparison.OrdinalIgnoreCase))
             {
-                using (new SerializedAccess(this, "GetLastJpeg", true))
+                using (new SerializedAccess(this, actionName, true))
                 {
-                    CheckConnected("GetLastJpeg");
+                    CheckConnected(actionName);
                     SonyImage image = camera.LastImage;
-                    if (image == null || image.Status != SonyImage.ImageStatus.Ready || image.OriginalJpeg == null)
-                        throw new ASCOM.InvalidOperationException("The last completed exposure is not a JPEG image.");
-                    return Convert.ToBase64String(image.OriginalJpeg);
+                    if (image == null || image.Status != SonyImage.ImageStatus.Ready || image.OriginalPreview == null || (!wantsPreview && image.OriginalPreviewIsHeif))
+                        throw new ASCOM.InvalidOperationException(wantsPreview ? "The last completed exposure has no JPEG or HEIF preview." : "The last completed exposure is not a JPEG image.");
+                    string data = Convert.ToBase64String(image.OriginalPreview);
+                    if (!wantsPreview) return data;
+                    return (image.OriginalPreviewIsHeif ? "data:image/heif;base64," : "data:image/jpeg;base64,") + data;
                 }
             }
             if (String.Equals(actionName, "Sony.GetLastFilename", StringComparison.OrdinalIgnoreCase))
@@ -1343,7 +1346,7 @@ namespace ASCOM.SonyMirrorless
                     modes.Add(Personality != SonyCommon.PERSONALITY_NINA &&
                         (defaultReadoutMode == SonyCommon.OUTPUTFORMAT_RGB || defaultReadoutMode == SonyCommon.OUTPUTFORMAT_BGR)
                         ? "Processed RGB - Full resolution" : "RAW - Science frames");
-                    modes.Add("JPEG - Test frames (Full size, Mono)");
+                    modes.Add("JPEG / HEIF - Test frames (Full size, Mono)");
 
                     if (camera.HasLiveView)
                     {

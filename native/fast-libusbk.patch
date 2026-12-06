@@ -23,23 +23,38 @@ diff --git a/SonyMTPCamera/DeviceManager.cpp b/SonyMTPCamera/DeviceManager.cpp
 diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
 --- a/SonyMTPCamera/LibUSBKDevice.cpp
 +++ b/SonyMTPCamera/LibUSBKDevice.cpp
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,11 @@
  #include "PTPContainer.h"
  #include "Logger.h"
  #include "Utils.h"
++#include "Registry.h"
++#include <cfgmgr32.h>
++#include <initguid.h>
++#include <devpkey.h>
 +#include <cstring>
  
  #define THREAD_WAIT_EXIT_SLEEP 100
  #define THREAD_WAIT_EXIT_LOOPS 50
-@@ -32,6 +33,7 @@
+@@ -32,6 +37,18 @@
  
      m_vid = deviceInfo->Common.Vid;
      m_pid = deviceInfo->Common.Pid;
-+    if (m_vid == 0x054c && m_pid == 0x0d1c) m_friendlyName = L"ILCE-1";
++    // The USB INF provides a generic description. The bus reports the model.
++    DEVINST deviceNode;
++    wchar_t model[KLST_STRING_MAX_LEN] = {};
++    ULONG modelSize = sizeof(model);
++    DEVPROPTYPE propertyType = DEVPROP_TYPE_EMPTY;
++    if (CM_Locate_DevNodeA(&deviceNode, deviceInfo->DeviceID, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS
++        && CM_Get_DevNode_PropertyW(deviceNode, &DEVPKEY_Device_BusReportedDeviceDesc,
++            &propertyType, reinterpret_cast<PBYTE>(model), &modelSize, 0) == CR_SUCCESS
++        && propertyType == DEVPROP_TYPE_STRING && model[0] != L'\0')
++    {
++        m_friendlyName = model;
++    }
  
      LOGTRACE(L"Out: LibUSBKDevice::LibUSBKDevice(deviceId='%s')", DeviceId.c_str());
  }
-@@ -67,7 +69,9 @@
+@@ -67,7 +84,9 @@
          // Re-find the device
          KLST_HANDLE listHandle;
  
@@ -50,7 +65,7 @@ diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
          {
              KLST_DEVINFO_HANDLE deviceInfo;
  
-@@ -116,6 +120,7 @@
+@@ -116,6 +135,7 @@
                      }
  
                      m_openCount++;
@@ -58,7 +73,7 @@ diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
                      m_handle = CreateEvent(nullptr, false, false, nullptr);
                      m_hInterruptRxThread = CreateThread(NULL, 0, &_runInterruptRx, this, 0, &m_interruptRxThreadId);
  
-@@ -156,6 +161,10 @@
+@@ -156,6 +176,10 @@
          {
              StopNotifications();
  
@@ -69,7 +84,7 @@ diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
              if (UsbK_Free(m_interfaceHandle))
              {
                  m_openCount--;
-@@ -165,31 +174,10 @@
+@@ -165,31 +189,10 @@
  
                  LOGTRACE(L"LibUSBKDevice::Close - Closed()");
  
@@ -103,15 +118,21 @@ diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
          }
          else
          {
-@@ -221,6 +209,7 @@
+@@ -221,6 +233,13 @@
  std::wstring
  LibUSBKDevice::GetRegistryPath()
  {
-+    if (m_vid == 0x054c && m_pid == 0x0d1c) return L"Sony Corporation\\ILCE-1";
++    // Use the same model profile as the MTP transport, when one exists.
++    const std::wstring modelPath = L"Sony Corporation\\" + m_friendlyName;
++    registry.Open();
++    const bool hasModelProfile = registry.DoesKeyExist((L"Cameras\\" + modelPath).c_str());
++    registry.Close();
++    if (hasModelProfile) return modelPath;
++
      std::wostringstream builder;
  
      builder << L"VID_" << std::hex << std::uppercase << std::setw(4) << std::setfill(L'0') << m_vid << L"&PID_" << std::hex << std::uppercase << std::setw(4) << std::setfill(L'0') << m_pid;
-@@ -258,6 +247,7 @@
+@@ -258,6 +268,7 @@
          }
  
          Tx(PTPContainer::Type::Init, out->GetCommand(), paramCount * sizeof(long), (BYTE*)params);
@@ -119,7 +140,7 @@ diff --git a/SonyMTPCamera/LibUSBKDevice.cpp b/SonyMTPCamera/LibUSBKDevice.cpp
      }
      else
      {
-@@ -347,6 +337,7 @@
+@@ -347,6 +358,7 @@
      }
  
      delete[] rxBuffer;
@@ -166,6 +187,17 @@ diff --git a/SonyMTPCamera/LibUSBKEnumerator.cpp b/SonyMTPCamera/LibUSBKEnumerat
  
      KLST_DEVINFO_HANDLE deviceInfo = NULL;
      DWORD errorCode = ERROR_SUCCESS;
+@@ -43,7 +47,9 @@
+             {
+                 LOGTRACE(L"Scanning libusbK device: VID=%04X, PID=%04X", deviceInfo->Common.Vid, deviceInfo->Common.Pid);
+ 
+-                if (deviceInfo->Common.Vid == SONY_VENDOR_ID)
++                // Devices still owned by WPD are handled by MTPEnumerator.
++                if (deviceInfo->Connected && deviceInfo->Common.Vid == SONY_VENDOR_ID
++                    && _stricmp(deviceInfo->Service, "libusbK") == 0)
+                 {
+                     std::wostringstream builder;
+ 
 diff --git a/SonyMTPCamera/PTPContainer.cpp b/SonyMTPCamera/PTPContainer.cpp
 --- a/SonyMTPCamera/PTPContainer.cpp
 +++ b/SonyMTPCamera/PTPContainer.cpp
@@ -222,7 +254,15 @@ diff --git a/SonyMTPCamera/SonyMTPCamera.vcxproj b/SonyMTPCamera/SonyMTPCamera.v
 diff --git a/SonyMTPCamera/SonyMTPCamera.h b/SonyMTPCamera/SonyMTPCamera.h
 --- a/SonyMTPCamera/SonyMTPCamera.h
 +++ b/SonyMTPCamera/SonyMTPCamera.h
-@@ -127,6 +127,7 @@
+@@ -119,6 +119,7 @@
+ extern "C" {
+     // Functions used by ASCOM Driver plus others
+     IMPEXP DWORD   GetDeviceCount();
++    IMPEXP DWORD   IsPortableDevicePresent(LPCWSTR deviceId);
+     IMPEXP HANDLE  OpenDevice(LPWSTR cameraName);
+     IMPEXP HANDLE  OpenDeviceEx(LPWSTR cameraName, DWORD flags);
+     IMPEXP void    CloseDevice(HANDLE hCamera);
+@@ -127,6 +128,7 @@
      IMPEXP HRESULT StartCapture(HANDLE hCamera, IMAGEINFO* info);
      IMPEXP HRESULT GetCaptureStatus(HANDLE hCamera, IMAGEINFO* info);
      IMPEXP HRESULT GetCaptureStatusWithFilename(HANDLE hCamera, IMAGEINFO* info, wchar_t* filename, DWORD filenameCapacity);
@@ -268,3 +308,20 @@ diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
              info->size = image->GetImageDataSize();
              info->data = exportBytes(image->GetImageData(), image->GetImageDataSize());
  
+@@ -880,6 +893,16 @@
+     return result;
+ }
+ 
++DWORD
++IsPortableDevicePresent(LPCWSTR deviceId)
++{
++    // Enumerate separately so removing a camera from the list cannot free an
++    // active handle's Device object during a setup scan.
++    DeviceManager snapshot;
++    if (deviceId == nullptr || snapshot.RefreshDevices() == 0) return 0;
++    return snapshot.GetDevice(deviceId) != nullptr;
++}
++
+ // The GetPortable.... methods return ALL portable devices detected - this can include USB drives, etc
+ // and is primarily used in determining whether a device is indeed a camera. Use GetSupported.... methods
+ // to get only supported cameras

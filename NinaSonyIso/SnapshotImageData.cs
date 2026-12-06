@@ -9,12 +9,17 @@ using Nito.AsyncEx;
 
 namespace NinaSonyIso;
 
-// Only JPEG SNAPSHOT exposures reach this wrapper. Science images retain the
+// Only JPEG or HEIF snapshots reach this wrapper. Science images retain the
 // original IImageData and NINA's normal FITS/XISF saving behavior.
-public sealed class JpegSnapshotData : IImageData {
+public sealed class SnapshotImageData : IImageData {
     private readonly IImageData inner;
-    private readonly byte[] jpeg;
-    public JpegSnapshotData(IImageData inner, byte[] jpeg) { this.inner = inner; this.jpeg = jpeg; }
+    private readonly byte[] bytes;
+    private readonly string extension;
+    public SnapshotImageData(IImageData inner, byte[] bytes, bool heif) {
+        this.inner = inner;
+        this.bytes = bytes;
+        extension = heif ? ".HIF" : ".jpg";
+    }
     public IImageArray Data => inner.Data;
     public ImageProperties Properties => inner.Properties;
     public AsyncLazy<IImageStatistics> Statistics => inner.Statistics;
@@ -32,19 +37,19 @@ public sealed class JpegSnapshotData : IImageData {
         var patterns = GetImagePatterns();
         if (customPatterns != null) foreach (var item in customPatterns) patterns.Add(item);
         string relative = patterns.GetImageFileString(info.FilePattern);
-        string path = Path.Combine(info.FilePath, relative + ".jpg");
+        string path = Path.Combine(info.FilePath, relative + extension);
         string? directory = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(directory)) throw new IOException("No JPEG snapshot destination directory.");
+        if (string.IsNullOrEmpty(directory)) throw new IOException("No snapshot destination directory.");
         Directory.CreateDirectory(directory);
         // Write in the destination filesystem, then atomically publish. A
         // cancelled or failed write never replaces an existing capture.
         string temporary = Path.Combine(directory, ".sony-snapshot-" + Guid.NewGuid().ToString("N") + ".tmp");
         try {
-            await File.WriteAllBytesAsync(temporary, jpeg, token);
+            await File.WriteAllBytesAsync(temporary, bytes, token);
             token.ThrowIfCancellationRequested();
             for (int suffix = 0; ; suffix++) {
-                string destination = suffix == 0 ? path : Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + "_" + suffix + ".jpg");
-                try { File.Move(temporary, destination); Logger.Info($"Saved original Sony JPEG snapshot: {destination} ({jpeg.Length} bytes)"); return destination; }
+                string destination = suffix == 0 ? path : Path.Combine(directory, Path.GetFileNameWithoutExtension(path) + "_" + suffix + extension);
+                try { File.Move(temporary, destination); Logger.Info($"Saved original Sony snapshot: {destination} ({bytes.Length} bytes)"); return destination; }
                 catch (IOException) when (File.Exists(destination)) { }
             }
         } finally { if (File.Exists(temporary)) File.Delete(temporary); }

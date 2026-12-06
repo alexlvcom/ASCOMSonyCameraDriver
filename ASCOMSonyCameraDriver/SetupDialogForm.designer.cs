@@ -347,6 +347,10 @@ namespace ASCOM.SonyMirrorless
             // 
             // selectCameraTab
             // 
+            this.selectCameraTab.Controls.Add(this.cameraScanStatus);
+            this.selectCameraTab.Controls.Add(this.customCameraName);
+            this.selectCameraTab.Controls.Add(this.automaticCameraName);
+            this.selectCameraTab.Controls.Add(this.refreshCameras);
             this.selectCameraTab.Controls.Add(this.textBoxVersion);
             this.selectCameraTab.Controls.Add(this.linkWiki);
             this.selectCameraTab.Controls.Add(this.comboBoxCamera);
@@ -360,6 +364,37 @@ namespace ASCOM.SonyMirrorless
             this.selectCameraTab.Text = "Select Camera";
             this.selectCameraTab.UseVisualStyleBackColor = true;
             // 
+            // refreshCameras
+            //
+            this.refreshCameras.Name = "refreshCameras";
+            this.refreshCameras.Text = "Refresh";
+            this.refreshCameras.AutoSize = true;
+            this.refreshCameras.Location = new System.Drawing.Point(586, 128);
+            this.refreshCameras.Size = new System.Drawing.Size(110, 42);
+            this.refreshCameras.TabIndex = 3;
+            //
+            // automaticCameraName
+            //
+            this.automaticCameraName.Name = "automaticCameraName";
+            this.automaticCameraName.Text = "Camera name: Automatic";
+            this.automaticCameraName.AutoSize = true;
+            this.automaticCameraName.Location = new System.Drawing.Point(146, 190);
+            this.automaticCameraName.TabIndex = 4;
+            //
+            // customCameraName
+            //
+            this.customCameraName.Name = "customCameraName";
+            this.customCameraName.AccessibleName = "Custom camera name";
+            this.customCameraName.Location = new System.Drawing.Point(146, 233);
+            this.customCameraName.Size = new System.Drawing.Size(418, 33);
+            this.customCameraName.TabIndex = 5;
+            //
+            // cameraScanStatus
+            //
+            this.cameraScanStatus.Name = "cameraScanStatus";
+            this.cameraScanStatus.AutoSize = true;
+            this.cameraScanStatus.Location = new System.Drawing.Point(146, 293);
+            //
             // textBoxVersion
             // 
             this.textBoxVersion.BorderStyle = System.Windows.Forms.BorderStyle.None;

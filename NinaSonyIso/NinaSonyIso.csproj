@@ -5,8 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>NINA.Plugin.SonyISO</AssemblyName>
-    <Version>1.3.0</Version>
-    <AssemblyVersion>1.3.0.0</AssemblyVersion>
+    <Version>1.3.1</Version>
+    <AssemblyVersion>1.3.1.0</AssemblyVersion>
     <Title>Sony ISO</Title>
     <Description>Shows actual Sony ISO numbers in N.I.N.A. Gain selectors through the existing ASCOM driver.</Description>
     <Authors>alexlvcom</Authors>

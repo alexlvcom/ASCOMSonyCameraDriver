@@ -10,14 +10,14 @@ using Newtonsoft.Json.Linq;
 
 namespace NinaSonyIso;
 
-// Reimplement ICamera's gain members. All capture, RAW/JPEG readout, geometry,
+// Reimplement ICamera's gain members. All capture, RAW and preview readout, geometry,
 // bit depth and download behavior stays in N.I.N.A.'s installed ASCOM adapter.
 public sealed class SonyIsoCamera : AscomCamera, ICamera {
     public const string EquipmentId = "SonyISO:ASCOM.SonyMirrorless.Camera";
     private IsoMap? isoMap;
     private List<int> isoValues = new();
     private readonly IProfileService profiles;
-    private bool jpegSnapshot;
+    private bool previewSnapshot;
     private const string ChooserName = "Sony Mirrorless Camera";
     private string cameraName = ChooserName;
     public SonyIsoCamera(IProfileService profiles, IExposureDataFactory exposures)
@@ -72,9 +72,22 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
     }
 
     public new void StartExposure(CaptureSequence sequence) {
-        jpegSnapshot = false;
+        previewSnapshot = false;
         base.StartExposure(sequence);
-        jpegSnapshot = sequence.ImageType == CaptureSequence.ImageTypes.SNAPSHOT && ReadoutMode == 1;
+        previewSnapshot = sequence.ImageType == CaptureSequence.ImageTypes.SNAPSHOT && ReadoutMode == 1;
+    }
+
+    public new async Task WaitUntilExposureIsReady(CancellationToken token) {
+        using (token.Register(AbortExposure)) {
+            // N.I.N.A. caches false when an ASCOM ImageReady check throws. Read
+            // the device directly so a failed capture ends with the actual error.
+            while (true) {
+                token.ThrowIfCancellationRequested();
+                if (device.ImageReady) break;
+                await Task.Delay(100, token).ConfigureAwait(false);
+            }
+        }
+        await base.WaitUntilExposureIsReady(token).ConfigureAwait(false);
     }
 
     public new async Task<IExposureData> DownloadExposure(CancellationToken token) {
@@ -127,10 +140,14 @@ public sealed class SonyIsoCamera : AscomCamera, ICamera {
             Logger.Error(ex);
         }
         SonyFitsMetadata.Add(exposure.MetaData, originalFilename, reportedFStop, raw, captureTags);
-        if (!jpegSnapshot) return exposure;
-        byte[] jpeg = Convert.FromBase64String(device.Action("Sony.GetLastJpeg", ""));
-        Logger.Info($"Sony ISO snapshot retains original JPEG: {jpeg.Length} bytes");
-        return new JpegExposureData(exposure, jpeg);
+        if (!previewSnapshot) return exposure;
+        try {
+            string data = device.Action("Sony.GetLastPreview", "");
+            return SnapshotExposureData.FromDataUri(exposure, data);
+        } catch (ASCOM.ActionNotImplementedException) {
+            byte[] jpeg = Convert.FromBase64String(device.Action("Sony.GetLastJpeg", ""));
+            return new SnapshotExposureData(exposure, jpeg, false);
+        }
     }
 
     internal static string? GetFilenameStem(string? filename) {

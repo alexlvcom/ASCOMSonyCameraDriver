@@ -135,6 +135,9 @@ namespace ASCOM.SonyMirrorless
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetPortableDeviceCount();
 
+        [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, ExactSpelling = true)]
+        internal static extern UInt32 IsPortableDevicePresent(string deviceId);
+
         [DllImport("SonyMTPCamera.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
         protected static extern UInt32 GetPortableDeviceInfo(UInt32 id, ref PortableDeviceInfo portableDeviceInfo);
 

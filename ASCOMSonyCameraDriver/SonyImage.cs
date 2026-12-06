@@ -28,12 +28,14 @@ namespace ASCOM.SonyMirrorless
         private int jpegMaxADU;
 
         internal ImageStatus m_status = ImageStatus.Created;
+        internal string FailureMessage;
 
         public int Width = 0;
         public int Height = 0;
         public int[,,] RGB;
         public int[,] BAYER;
-        internal byte[] OriginalJpeg;
+        internal byte[] OriginalPreview;
+        internal bool OriginalPreviewIsHeif;
         internal string OriginalFilename;
         internal byte[] RawHeader;
         internal int RawPeakAdu;
@@ -196,17 +198,20 @@ namespace ASCOM.SonyMirrorless
                 if (m_readoutMode == OUTPUTFORMAT_JPEG && (m_info.ImageMode == IMAGEMODE_JPEG || m_info.ImageMode == 0x100))
                 {
                     if (m_info.ImageData == IntPtr.Zero || m_info.ImageSize < 4 || m_info.ImageSize > Int32.MaxValue)
-                        throw new InvalidDataException("Native capture returned invalid JPEG data.");
+                        throw new InvalidDataException("Native capture returned invalid preview data.");
                     returndata = new byte[(int)m_info.ImageSize];
                     Marshal.Copy(m_info.ImageData, returndata, 0, returndata.Length);
-                    BAYER = JpegDecoder.Decode(returndata, ExpectedJpegWidth, ExpectedJpegHeight, jpegMaxADU);
-                    OriginalJpeg = returndata;
+                    bool heif = HeifDecoder.IsHeif(returndata);
+                    BAYER = heif ? HeifDecoder.Decode(returndata, ExpectedJpegWidth, ExpectedJpegHeight, jpegMaxADU)
+                        : JpegDecoder.Decode(returndata, ExpectedJpegWidth, ExpectedJpegHeight, jpegMaxADU);
+                    OriginalPreview = returndata;
+                    OriginalPreviewIsHeif = heif;
                     Width = BAYER.GetLength(0);
                     Height = BAYER.GetLength(1);
                     m_info.Width = (uint)Width;
                     m_info.Height = (uint)Height;
                     m_info.ImageMode = IMAGEMODE_JPEG;
-                    DiagnosticLog.Write(String.Format("capture={0} JPEG decoded width={1} height={2} maxADU={3} sourceBits=8", captureId, Width, Height, jpegMaxADU));
+                    DiagnosticLog.Write(String.Format("capture={0} {1} decoded width={2} height={3} maxADU={4}", captureId, heif ? "HEIF" : "JPEG", Width, Height, jpegMaxADU));
                 }
                 else
                 {
@@ -331,8 +336,9 @@ namespace ASCOM.SonyMirrorless
             catch (Exception ex)
             {
                 m_status = ImageStatus.Failed;
+                FailureMessage = ex.Message;
                 DiagnosticLog.Write("capture=" + captureId + " conversion failed: " + ex);
-                throw;
+                throw new ASCOM.DriverException(FailureMessage, ex);
             }
             finally
             {

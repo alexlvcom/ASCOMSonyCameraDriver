@@ -1,0 +1,187 @@
+diff --git a/SonyMTPCamera/ObjectInfo.h b/SonyMTPCamera/ObjectInfo.h
+--- a/SonyMTPCamera/ObjectInfo.h
++++ b/SonyMTPCamera/ObjectInfo.h
+@@ -14,6 +14,7 @@
+ {
+     UNKNOWN = 0x0000,
+     ARW     = 0xb101,
++    HEIF    = 0xb110,
+     JPEG    = 0x3801
+ };
+ 
+diff --git a/SonyMTPCamera/Image.cpp b/SonyMTPCamera/Image.cpp
+--- a/SonyMTPCamera/Image.cpp
++++ b/SonyMTPCamera/Image.cpp
+@@ -24,6 +24,11 @@
+     {
+         m_inputMode = InputMode::ARW;
+         LOGTRACE(L"Image identified as ARW");
++    }
++    else if (GetDataLength() >= 12 && memcmp(GetData() + 4, "ftyp", 4) == 0)
++    {
++        m_inputMode = InputMode::HEIF;
++        LOGTRACE(L"Image identified as HEIF");
+     }
+     else if (ident == JPEG_IDENT)
+     {
+@@ -472,6 +477,16 @@
+             {
+             case InputMode::ARW:
+                 result = ProcessARWData();
++                break;
++
++            case InputMode::HEIF:
++                if (m_outputMode == OutputMode::JPEG || m_outputMode == OutputMode::PASSTHRU)
++                {
++                    m_outputMode = OutputMode::PASSTHRU;
++                    m_pixelData = GetData();
++                    m_pixelDataSize = GetDataLength();
++                    result = true;
++                }
+                 break;
+ 
+             case InputMode::JPEG:
+diff --git a/SonyMTPCamera/CameraWorkerFunctions.cpp b/SonyMTPCamera/CameraWorkerFunctions.cpp
+--- a/SonyMTPCamera/CameraWorkerFunctions.cpp
++++ b/SonyMTPCamera/CameraWorkerFunctions.cpp
+@@ -175,7 +175,10 @@
+         }
+     }
+ 
+-    return imageCount > 0 ? StateResult::Success : StateResult::Fail;
++    if (imageCount > 0) return StateResult::Success;
++
++    info.pCamera->SetCaptureStatus(CaptureStatus::Failed);
++    return StateResult::Fail;
+ }
+ 
+ StateResult
+@@ -234,6 +237,7 @@
+             else
+             {
+                 LOGERROR(L"Unable to generate pixel data, setting status failed");
++                info.pCamera->SetCaptureStatus(CaptureStatus::Failed);
+                 result = StateResult::Fail;
+             }
+         }
+diff --git a/SonyMTPCamera/Camera.cpp b/SonyMTPCamera/Camera.cpp
+--- a/SonyMTPCamera/Camera.cpp
++++ b/SonyMTPCamera/Camera.cpp
+@@ -541,36 +541,31 @@
+         DoRefreshProperties();
+     }
+ 
+-    while (WORD bufferStatus = cs->GetPropertyValue(Property::PhotoBufferStatus)->GetUINT16() != 0)
+-    {
+-        std::unique_ptr<CameraSettings> cs(GetSettings());
+-
+-        if (bufferStatus == 0x0001)
+-        {
+-            // Camera is busy getting a photo ready for us
+-            LOGTRACE(L"  Waiting for camera to have previous photo ready");
++    const ULONGLONG bufferDeadline = GetTickCount64() + 10000;
++    cs = std::unique_ptr<CameraSettings>(GetSettings());
++    for (WORD bufferStatus = cs->GetPropertyValue(Property::PhotoBufferStatus)->GetUINT16();
++        bufferStatus != 0; bufferStatus = cs->GetPropertyValue(Property::PhotoBufferStatus)->GetUINT16())
++    {
++        if (GetTickCount64() >= bufferDeadline)
++        {
++            SetCaptureStatus(CaptureStatus::Failed);
++            LOGERROR(L"Previous camera frame still pending after 10 seconds (status x%04x)", bufferStatus);
++            return false;
++        }
++
++        if (bufferStatus & 0x8000)
++        {
++            LOGTRACE(L"Discarding a previous frame from the camera buffer");
++            delete GetImage(FULL_IMAGE);
++        }
++        else
++        {
+             Sleep(100);
+         }
+ 
+-        if (bufferStatus & 0x8000)
+-        {
+-            // Photo is ready... we don't actually want it, so we'll just toss whatever we get back
+-            LOGTRACE(L"  Previous photo is ready to retrieve");
+-            Image* iimage = GetImage(FULL_IMAGE);
+-
+-            if (iimage)
+-            {
+-                delete iimage;
+-            }
+-
+-            LOGTRACE(L"  Previous photo retrieved and discarded");
+-        }
+-
+-        // Re-fetch settings
+         DoRefreshProperties();
+-    }
+-
+-    cs = std::unique_ptr<CameraSettings>(GetSettings());
++        cs = std::unique_ptr<CameraSettings>(GetSettings());
++    }
+ 
+     if (cs->GetPropertyValue(Property::ShutterButtonStatus)->GetUINT8() == 1)
+     {
+diff --git a/SonyMTPCamera/Camera.h b/SonyMTPCamera/Camera.h
+--- a/SonyMTPCamera/Camera.h
++++ b/SonyMTPCamera/Camera.h
+@@ -76,7 +76,7 @@
+     void LoadFakeProperties(CameraSettings* settings) const;
+ //    virtual const PropertyInfoMap GetSupportedProperties() const;
+ 
+-    bool StartCapture(double duration, OutputMode outputMode, DWORD flags);
++    bool StartCapture(double duration, OutputMode outputMode, DWORD flags, HRESULT* failure = nullptr);
+     const CaptureStatus GetCaptureStatus();
+     void SetCaptureStatus(CaptureStatus status);
+     Image* GetCapturedImage();
+diff --git a/SonyMTPCamera/Camera.cpp b/SonyMTPCamera/Camera.cpp
+--- a/SonyMTPCamera/Camera.cpp
++++ b/SonyMTPCamera/Camera.cpp
+@@ -447,7 +447,7 @@
+ }
+ 
+ bool
+-Camera::StartCapture(double duration, OutputMode outputMode, DWORD flags)
++Camera::StartCapture(double duration, OutputMode outputMode, DWORD flags, HRESULT* failure)
+ {
+     LOGTRACE(L"In: Camera::StartCapture(duration = %f, output = %d)", duration,(DWORD)outputMode);
+ 
+@@ -550,6 +550,7 @@
+         {
+             SetCaptureStatus(CaptureStatus::Failed);
+             LOGERROR(L"Previous camera frame still pending after 10 seconds (status x%04x)", bufferStatus);
++            if (failure) *failure = ERROR_TIMEOUT;
+             return false;
+         }
+ 
+diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -409,7 +409,7 @@
+ 
+         info->status = (DWORD)CaptureStatus::Starting;
+ 
+-        if (camera->StartCapture(info->duration, (OutputMode)info->imageMode, info->flags))
++        if (camera->StartCapture(info->duration, (OutputMode)info->imageMode, info->flags, &result))
+         {
+             result = ERROR_SUCCESS;
+         }
+diff --git a/SonyMTPCamera/DLL.cpp b/SonyMTPCamera/DLL.cpp
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -1525,6 +1525,12 @@
+ 
+         LOGINFO(L"I think x%08x is best option", setting);
+ 
++        if (valueOut)
++        {
++            valueOut->id = (DWORD)propertyId;
++            valueOut->value = setting;
++            valueOut->text = nullptr;
++        }
+         return SetPropertyValue(hCamera, (DWORD)propertyId, setting);
+     }
+     catch (CameraException& gfe)

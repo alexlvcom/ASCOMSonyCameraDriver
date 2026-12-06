@@ -15,8 +15,8 @@ driver **6.4.0.46** and its native companion **SonyMTPCamera 1.0.1.22**.
 1. Close N.I.N.A. Extract the `Sony ISO` folder from the ZIP into
    `%LOCALAPPDATA%\NINA\Plugins\3.0.0\`.
 2. Start N.I.N.A. Select **Sony Mirrorless Camera** as the camera and connect.
-3. Select the actual ISO number in Gain. For RAW/JPEG select
-   **JPEG - Test frames (Full size, Mono)** for snapshots and
+3. Select the actual ISO number in Gain. Select
+   **JPEG / HEIF - Test frames (Full size, Mono)** for snapshots and
    **RAW - Science frames** for normal images in N.I.N.A.'s camera settings.
 
 **Update saved sequences and templates before running them.** With this camera
@@ -34,26 +34,19 @@ lossy. Science frames use RAW. The driver switches the camera format and restore
 its prior format after download. Keep JPEG size L; smaller images are rejected.
 Plate solving on a star field has not yet been tested.
 
-## Save test snapshots as JPEG
+## Save test snapshots as JPEG or HEIF
 
-When the snapshot readout is JPEG, **Save ON** in Imaging saves the original
-compressed camera file as `.jpg` in the normal snapshot folder. The image keeps
-the configured filename pattern and full active resolution. It is neither
-stretched nor recompressed. A full-size A1 test file was 1,298,268 bytes, rather
-than a roughly 95 MiB FITS. File size varies with the scene and JPEG quality.
-The driver supplies the compressed file using the `Sony.GetLastJpeg` ASCOM action.
+With **Save ON** in Imaging, the plugin saves the original camera file as
+`.jpg` or `.HIF` using N.I.N.A.'s filename pattern. N.I.N.A. displays a
+full-resolution monochrome preview. The saved file retains its original color
+and EXIF information. HEIF requires Sony Mirrorless driver 7.0.0.1, Sony ISO
+1.3.1, and the Windows HEIF Image Extensions and HEVC Video Extensions. Set
+the camera's JPEG or HEIF size to L.
 
-N.I.N.A. still receives monochrome pixels for preview, star detection and plate
-solving. The saved JPEG retains the camera's original color and EXIF information.
-It does not contain N.I.N.A.'s FITS headers. RAW snapshots and normal sequence
-frames retain N.I.N.A.'s usual saving behavior. Explicit image exports can still
-request the selected scientific file format. The plugin does not change the
-global file format, delete older FITS, or create a FITS before saving the JPEG.
-
-The built-in image-save event reports N.I.N.A.'s global file-format enum, even
-for this per-image JPEG override. Its actual saved path ends in `.jpg`. Third-party
-save-event consumers should use the path extension. The built-in save controller
-and image history accepted the JPEG path in the physical test.
+RAW and explicit scientific-format exports use N.I.N.A.'s usual saving path.
+For JPEG and HEIF snapshots the built-in save event reports N.I.N.A.'s global
+file-format enum. Third-party save-event consumers can use the actual path
+extension to identify the saved file.
 
 To remove the plugin, close N.I.N.A. and move the `Sony ISO` folder outside its
 Plugins directory. Select the original Sony ASCOM entry and use gain indexes
@@ -77,7 +70,7 @@ adapter to capture a two-second JPEG at ISO 3200 and RAW at ISO 2500. It leaves
 ISO 2500 selected. It does not test the sequencer's visible dropdown or N.I.N.A.'s
 complete image-processing/saving pipeline.
 
-Plugin version: 1.3.0. License: MPL-2.0.
+Plugin version: 1.3.1. License: MPL-2.0.
 
 1.1.0 adds original JPEG snapshot saving. Driver 6.4.0.46 is required for it.
 

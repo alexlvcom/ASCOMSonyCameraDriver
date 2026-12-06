@@ -7,7 +7,7 @@
 [Setup]
 AppId=SonyMirrorlessDiagnosticUpdate
 AppName=Sony Mirrorless Driver and Sony ISO
-AppVersion=7.0.0.0
+AppVersion=7.0.0.1
 AppPublisher=alexlvcom
 AppPublisherURL=https://github.com/alexlvcom/ASCOMSonyCameraDriver
 DefaultDirName={commoncf64}\ASCOM\Camera
@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutputDir}
-OutputBaseFilename=SonyMirrorless-7.0.0.0-Setup
+OutputBaseFilename=SonyMirrorless-7.0.0.1-Setup
 Compression=lzma2
 SolidCompression=yes
 Uninstallable=no
@@ -29,7 +29,7 @@ SetupLogging=yes
 InfoBeforeFile={#PackageDir}\INSTALL.txt
 DisableWelcomePage=no
 [Tasks]
-Name: plugin; Description: "Install Sony ISO 1.3.0 for N.I.N.A. 3.2 (current Windows user)"
+Name: plugin; Description: "Install Sony ISO 1.3.1 for N.I.N.A. 3.2 (current Windows user)"
 [Files]
 Source: "{#PackageDir}\Install-Driver.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#PackageDir}\payload\*"; DestDir: "{tmp}\payload"; Flags: dontcopy recursesubdirs
@@ -64,4 +64,4 @@ begin
       RaiseException('Installation failed. Previous driver files were restored if replacement had started. See C:\ProgramData\ASCOM\SonyMirrorless\InstallHistory\latest-install.log.');
 end;
 [Messages]
-FinishedLabel=Setup installed the driver and selected plugin. Backups and rollback are in C:\ProgramData\ASCOM\SonyMirrorless\InstallHistory. In N.I.N.A. choose Sony Mirrorless (ISO), JPEG for snapshots and RAW for sequences. Existing sequence gain indexes must be replaced with ISO numbers (18 becomes 2500).
+FinishedLabel=Setup installed the driver and selected plugin. Backups and rollback are in C:\ProgramData\ASCOM\SonyMirrorless\InstallHistory. In N.I.N.A. choose Sony Mirrorless (ISO), JPEG / HEIF for snapshots and RAW for sequences. Existing sequence gain indexes must be replaced with ISO numbers (18 becomes 2500).
