@@ -1,4 +1,4 @@
-//tabs=4
+﻿//tabs=4
 // --------------------------------------------------------------------------------
 //
 // ASCOM Camera driver for Sony Mirrorless Camera
@@ -1694,7 +1694,7 @@ namespace ASCOM.SonyMirrorless
         internal static void LogMessage(string identifier, string message, params object[] args)
         {
             var msg = string.Format(message, args);
-            tl.LogMessage(identifier, msg);
+            tl?.LogMessage(identifier, msg);
         }
         #endregion
 

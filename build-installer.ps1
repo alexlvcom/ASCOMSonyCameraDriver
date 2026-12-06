@@ -1,11 +1,14 @@
+param([string]$NativeDirectory = (Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeFastUsb'))
 $ErrorActionPreference = 'Stop'
-$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.1'
+$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.2'
 $package = Join-Path $output 'package'
 $payload = Join-Path $package 'payload'
-$native = Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeFastUsb'
+$native = $NativeDirectory
 foreach ($folder in @('managed','x64','x86','plugin','runtime','licenses')) { New-Item -ItemType Directory -Force (Join-Path $payload $folder) | Out-Null }
 Copy-Item "$PSScriptRoot\ASCOMSonyCameraDriver\bin\Release\ASCOM.SonyMirrorless.Camera.dll","$PSScriptRoot\ASCOMSonyCameraDriver\bin\Release\ASCOM.SonyMirrorless.Camera.pdb" "$payload\managed" -Force
 foreach ($arch in @('x64','x86')) {
+    $nativeVersion = (Get-Item (Join-Path $native "$arch\SonyMTPCamera.dll")).VersionInfo.FileVersion.Trim([char]0)
+    if ($nativeVersion -ne '1.0.1.32') { throw "Build native companion 1.0.1.32 before packaging $arch." }
     foreach ($name in @('SonyMTPCamera.dll','libraw.dll','turbojpeg.dll')) { Copy-Item "$native\$arch\$name" "$payload\$arch" -Force }
     $redist = Join-Path $env:LOCALAPPDATA "SonyDriverBuild\Redistributables\vc_redist.$arch.exe"
     $signature = Get-AuthenticodeSignature -LiteralPath $redist
@@ -19,7 +22,7 @@ Copy-Item "$PSScriptRoot\ASCOMSonyCameraDriver\License Info.txt" "$payload\licen
 $source = Get-Content "$native\source-path.txt"
 Copy-Item "$source\LICENSE" "$payload\licenses\SonyCamera-GPL3.txt" -Force
 @'
-Sony Mirrorless 7.0.0.1 / Sony ISO plugin 1.3.1
+Sony Mirrorless 7.0.0.2 / Sony ISO plugin 1.3.1
 
 Close N.I.N.A. and other ASCOM camera clients before setup.
 Requires Windows x64, ASCOM Platform 6.4+, the original Sony Mirrorless driver,
@@ -28,7 +31,7 @@ Tested with ASCOM 7.1 and N.I.N.A. 3.2.0.9001.
 Sony ISO adds $$SONY_ISO$$, $$SONY_FILENAME$$ and $$SONY_FSTOP$$ to N.I.N.A. file patterns.
 Sony capture metadata is also included in FITS headers under the SONY prefix.
 
-Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.31 and the exact
+Setup installs the managed driver, x86/x64 SonyMTPCamera 1.0.1.32 and the exact
 LibRaw/turbojpeg dependencies used on the tested PC. Microsoft-signed Visual C++
 runtime installers are included and run only if needed.
 Existing driver files and ASCOM settings are backed up before replacement.
@@ -59,7 +62,7 @@ if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
 Copy-Item "$PSScriptRoot\artifacts\SonyISO-1.3.1-NINA3.2.zip" $output -Force
 Copy-Item "$package\INSTALL.txt" $output -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$nativeSourceAsset = 'SonyMTPCamera-1.0.1.31-Source.zip'
+$nativeSourceAsset = 'SonyMTPCamera-1.0.1.32-Source.zip'
 $archivePath = Join-Path $output $nativeSourceAsset
 $temporaryArchive = Join-Path $output ([Guid]::NewGuid().ToString('N') + '.zip')
 $commit = git -C $PSScriptRoot rev-parse HEAD
@@ -78,13 +81,13 @@ try {
     }
     $writer = [IO.StreamWriter]::new($archive.CreateEntry('SOURCE.txt').Open())
     try {
-        $writer.WriteLine('SonyMTPCamera 1.0.1.31 corresponding source and build recipe.')
+        $writer.WriteLine('SonyMTPCamera 1.0.1.32 corresponding source and build recipe.')
         $writer.WriteLine("Driver release commit $commit in github.com/alexlvcom/ASCOMSonyCameraDriver.")
         $writer.WriteLine('The source tree has the accompanying patches applied. The build recipe fetches the pinned upstream tree and applies them.')
     } finally { $writer.Dispose() }
 } finally { $archive.Dispose() }
 Move-Item -LiteralPath $temporaryArchive -Destination $archivePath -Force
-& { foreach ($asset in @('SonyMirrorless-7.0.0.1-Setup.exe', 'SonyISO-1.3.1-NINA3.2.zip', $nativeSourceAsset, 'INSTALL.txt')) {
+& { foreach ($asset in @('SonyMirrorless-7.0.0.2-Setup.exe', 'SonyISO-1.3.1-NINA3.2.zip', $nativeSourceAsset, 'INSTALL.txt')) {
     $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset)).Hash
     "$hash  $asset"
 } } | Set-Content "$output\SHA256SUMS.txt"

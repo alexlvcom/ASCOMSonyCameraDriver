@@ -31,8 +31,10 @@ try {
     if ($LASTEXITCODE) { throw 'Fast USB patch failed.' }
     & git apply (Join-Path $PSScriptRoot 'native\heif-preview.patch')
     if ($LASTEXITCODE) { throw 'HEIF preview patch failed.' }
+    & git apply (Join-Path $PSScriptRoot 'native\lens-focus.patch')
+    if ($LASTEXITCODE) { throw 'Native lens focus patch failed.' }
     $rc = Join-Path $root 'SonyMTPCamera\Version.rc'
-    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,31').Replace('1.0.1.21','1.0.1.31')
+    $text = [IO.File]::ReadAllText($rc).Replace('1,0,1,21','1,0,1,32').Replace('1.0.1.21','1.0.1.32')
     [IO.File]::WriteAllText($rc,$text,[Text.Encoding]::Unicode)
     $usbLib = Join-Path $root 'SonyMTPCamera\libUSBK'
     $usbDef = Join-Path $PSScriptRoot 'native\libusbK-x64.def'

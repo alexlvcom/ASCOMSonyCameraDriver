@@ -361,6 +361,100 @@ namespace ASCOM.SonyMirrorless
             }
         }
 
+        private const uint FocusModeProperty = 0x500a;
+        private const uint FocusControlProperty = 0xd2d1;
+        private const int NearInfinityHalfRange = 64;
+        private bool nearInfinityFocus;
+        private int? nearInfinityPosition;
+
+        private void CheckFocusReady()
+        {
+            if (!Connected)
+                throw new ASCOM.NotConnectedException("Connect the Sony camera first.");
+            if (m_lastImage != null &&
+                (m_lastImage.Status == SonyImage.ImageStatus.Capturing ||
+                 m_lastImage.Status == SonyImage.ImageStatus.Reading))
+                throw new ASCOM.InvalidOperationException("Wait for the camera exposure to finish before changing focus.");
+            if (!IsPropertyValue(FocusModeProperty, 1) && !IsPropertyValue(FocusModeProperty, 0xfe01))
+                throw new ASCOM.InvalidOperationException("Set the camera to MF and leave the lens switch in AF.");
+        }
+
+        public void SetLens(string lensId)
+        {
+            CheckFocusReady();
+            nearInfinityFocus = lensId == DriverCommon.Sony50150NearInfinity;
+            nearInfinityPosition = null;
+            if (nearInfinityFocus)
+            {
+                // Sony has no live absolute position on this body. Anchor the
+                // software position at the focus the user set before connecting.
+                nearInfinityPosition = NearInfinityHalfRange;
+                return;
+            }
+            uint result = SetAttachedLens(m_handle, lensId);
+            if (result != ERROR_SUCCESS || GetFocusLimit() <= 0)
+                throw new ASCOM.DriverException("Cannot load focus calibration for " + lensId + ". Sony error " + result + ".");
+        }
+
+        public int GetFocusLimit() => nearInfinityFocus ? 2 * NearInfinityHalfRange : (int)GetFocusLimit(m_handle);
+
+        public int GetFocus()
+        {
+            int position = nearInfinityFocus ? nearInfinityPosition ?? -1 : (int)GetFocusPosition(m_handle);
+            if (position < 0 || position > GetFocusLimit())
+                throw new ASCOM.InvalidOperationException("The lens position is unknown. Reconnect the focuser to initialize it.");
+            return position;
+        }
+
+        public void SetFocus(int position)
+        {
+            CheckFocusReady();
+            int limit = GetFocusLimit();
+            if (position < 0 || position > limit)
+                throw new ASCOM.InvalidValueException("Position", position.ToString(), "0 through " + limit);
+            if (nearInfinityFocus)
+            {
+                int remaining = position - GetFocus();
+                int direction = Math.Sign(remaining);
+                try
+                {
+                    while (remaining != 0)
+                    {
+                        SendFocusStep(direction);
+                        remaining -= direction;
+                        System.Threading.Thread.Sleep(125);
+                    }
+                    nearInfinityPosition = position;
+                }
+                catch
+                {
+                    nearInfinityPosition = null;
+                    throw;
+                }
+                return;
+            }
+
+            uint target = (uint)position;
+            uint result = SetFocusPosition(m_handle, ref target);
+            if (result != ERROR_SUCCESS)
+                throw new ASCOM.DriverException("Sony focus move failed. Sony error " + result + ".");
+        }
+
+        public void StepFocus(int step)
+        {
+            CheckFocusReady();
+            if (step < -7 || step > 7 || step == 0)
+                throw new ArgumentOutOfRangeException(nameof(step));
+            SendFocusStep(step);
+        }
+
+        private void SendFocusStep(int step)
+        {
+            uint result = SetPropertyValue(m_handle, FocusControlProperty, (uint)(step & 0xffff));
+            if (result != ERROR_SUCCESS)
+                throw new ASCOM.DriverException("The camera rejected the manual focus step. Sony error " + result + ".");
+        }
+
         public SonyImage StartCapture(double duration, int personality, short readoutMode)
         {
             DiagnosticLog.Write(String.Format("StartCapture model={0} handle={1} seconds={2} preview={3} mode={4} gainIndex={5} bulb={6}", Model, m_handle, duration, Mode.Preview, m_outputMode, m_desiredGain, m_bulbMode));

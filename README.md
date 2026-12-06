@@ -4,9 +4,20 @@ ASCOM Driver for Sony Cameras
 
 See [CHANGELOG.md](CHANGELOG.md) for release history.
 
-## Windows release 7.0.0.1
+## Sony lens autofocus in N.I.N.A.
 
-Driver 7.0.0.1 includes Sony ISO plugin 1.3.1 as an optional component. N.I.N.A.'s
+1. Set the lens AF/MF switch to **AF** and the camera focus mode to **MF**.
+2. In **Sony Mirrorless Setup → Lens Focus**, enable the lens focuser and select your lens profile. **Focus Tools** can send individual near and far USB steps before you connect the focuser.
+3. For **FE 50-150mm F2 GM at 150 mm (near infinity)**, set the zoom to 150 mm and pre-focus on a bright star. Connect the Sony camera first, then select **Sony Lens Focuser** in N.I.N.A. The driver starts at position 64 and can send 64 smallest Sony USB steps in either direction. Keep both rings fixed while the focuser is connected. Disconnect the focuser before adjusting either ring, then pre-focus and reconnect.
+4. Run autofocus using **Star HFR**. N.I.N.A. takes exposures at different lens positions and looks for the smallest HFR. Start close to the sharpest focus with enough travel on both sides. Check that the samples cover both sides of the measured minimum.
+
+The Sony A7 III and 50-150 mm lens at 150 mm moved between the far end and a reported 67.59 m in an indoor test using the largest USB step. The camera gives no live absolute focus position to this driver. The 150 mm profile counts small relative moves around the starting focus. Star-field autofocus and other zoom positions still need testing.
+
+The original full-range profiles use up to seven calibrated Sony command sizes. The upstream learning procedure measures how many commands of each size traverse the lens. It includes the fractional last move. See the [original calibration instructions](https://github.com/dougforpres/ASCOMSonyCameraDriver/wiki/Learning-a-new-Lens) and [N.I.N.A. autofocus guide](https://nighttime-imaging.eu/docs/master/site/advanced/autofocus/).
+
+## Windows release 7.0.0.2
+
+Driver 7.0.0.2 includes Sony ISO plugin 1.3.1 as an optional component. N.I.N.A.'s
 camera chooser shows **Sony Mirrorless Camera**. The plugin keeps the same equipment ID,
 so saved profiles still refer to it. The ASCOM driver also works with other
 ASCOM applications.
@@ -140,7 +151,7 @@ ASCOM Platform must already be installed. The target is full .NET Framework 4.0:
 the installed ASCOM utilities require System.Web.Extensions, which Client Profile
 does not provide. COM registration is disabled during builds.
 
-This release uses native **SonyMTPCamera 1.0.1.31** from
+This release uses native **SonyMTPCamera 1.0.1.32** from
 `build-native-windows.ps1`. It applies [the native patch](native/automatic-format.patch)
 to pinned upstream commit `21f469f6d2e9516ec4896eaa0ec9c45c4e96d92d`.
 The patch negotiates Sony protocol 300, bounds-checks/skips newer property types,
@@ -171,7 +182,7 @@ The historical Inno Setup script still contains the original developer's paths
 and versions. The current update installer is built with `build-installer.ps1`
 and `installer/SonyMirrorless.iss`. For this release, run `build-windows.ps1`,
 `build-native-windows.ps1` and `build-nina-plugin.ps1` first. Output is in
-`build/SonyMirrorless-7.0.0.1`.
+`build/SonyMirrorless-7.0.0.2`.
 It updates an existing Sony driver, optionally installs Sony ISO for the current
 Windows user, verifies payload hashes, and backs up driver files and ASCOM
 settings under `%PROGRAMDATA%\ASCOM\SonyMirrorless\InstallHistory`. It checks

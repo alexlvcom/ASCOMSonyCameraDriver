@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.0.0.2 — local test build
+
+- Merge the upstream preview branch with its Lens Focus setup and ASCOM focuser while retaining the current capture pipeline.
+- Add a near-infinity profile for the Sony FE 50-150 mm F2 GM at 150 mm and manual USB focus steps for setup and diagnosis.
+- Report rejected focus commands, validate absolute move limits, and execute single-step focus changes.
+
 ## 7.0.0.1 — 2026-12-06
 
 - Sony ISO 1.3.1 saves the original full-size `.jpg` or `.HIF` from N.I.N.A. snapshots. Select JPEG or HEIF on the camera and use image size L. HEIF preview decoding uses the Windows HEIF and HEVC extensions.

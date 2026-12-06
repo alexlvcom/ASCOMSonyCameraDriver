@@ -10,11 +10,12 @@ public static class SonyInstallerVerification {
 }
 '@
 $camera=$null
+$focuser=$null
 $module=[IntPtr]::Zero
 try {
     $camera=New-Object -ComObject ASCOM.SonyMirrorless.Camera
     $assembly=$camera.GetType().Assembly
-    if ($assembly.GetName().Version.ToString() -ne '7.0.0.1') { throw 'Wrong registered driver version.' }
+    if ($assembly.GetName().Version.ToString() -ne '7.0.0.2') { throw 'Wrong registered driver version.' }
     $verified=$false
     if (![SonyInstallerVerification]::StrongNameSignatureVerificationEx($assembly.Location,$true,[ref]$verified) -or !$verified) { throw 'Driver strong name verification failed.' }
     $module=[SonyInstallerVerification]::LoadLibrary((Join-Path ([Environment]::SystemDirectory) 'SonyMTPCamera.dll'))
@@ -23,9 +24,13 @@ try {
         $attributes=@($method.GetCustomAttributes([Runtime.InteropServices.DllImportAttribute],$false))
         if($attributes.Count -and [SonyInstallerVerification]::GetProcAddress($module,$attributes[0].EntryPoint) -eq [IntPtr]::Zero){throw "Native export missing: $($attributes[0].EntryPoint)"}
     }
+    $focuser=New-Object -ComObject ASCOM.SonyMirrorless.Focuser
+    if ($focuser.Name -ne 'Sony Lens Focuser' -or !$focuser.Absolute -or $focuser.Connected) { throw 'Focuser COM activation failed.' }
+    if ($focuser.GetType().Assembly -ne $assembly) { throw 'Camera and focuser must share the same assembly.' }
     if($camera.SupportedActions -notcontains 'Sony.GetLastJpeg'){throw 'JPEG snapshot action missing.'}
     "PASS: COM activation, native exports and strong name; x64=$([Environment]::Is64BitProcess)"
 } finally {
+    if($focuser){$focuser.Dispose()}
     if($camera){$camera.Dispose()}
     if($module -ne [IntPtr]::Zero){[void][SonyInstallerVerification]::FreeLibrary($module)}
 }

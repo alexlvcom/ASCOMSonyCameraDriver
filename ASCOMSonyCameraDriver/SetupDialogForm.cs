@@ -23,6 +23,42 @@ namespace ASCOM.SonyMirrorless
         private readonly Button refreshCameras = new Button();
         private readonly Label cameraScanStatus = new Label();
 
+        private readonly TabPage lensFocusTab = new TabPage("Lens Focus");
+        private readonly CheckBox checkBoxUsingCameraLens = new CheckBox();
+        private readonly ComboBox comboBoxLenses = new ComboBox();
+        private readonly CheckBox checkBoxHandsOffFocus = new CheckBox();
+
+        private void AddLensFocusTab()
+        {
+            tabControl1.TabPages.Add(lensFocusTab);
+            checkBoxUsingCameraLens.Text = "Enable Sony lens focuser";
+            checkBoxUsingCameraLens.AutoSize = true;
+            checkBoxUsingCameraLens.Location = new Point(20, 24);
+            checkBoxUsingCameraLens.CheckedChanged += checkBoxUsingCameraLens_CheckedChanged;
+            var lensLabel = new Label { Text = "Lens profile", AutoSize = true, Location = new Point(20, 64) };
+            comboBoxLenses.DropDownStyle = ComboBoxStyle.DropDownList;
+            comboBoxLenses.AccessibleName = "Lens profile";
+            comboBoxLenses.SelectedIndexChanged += (_, __) => UpdateHandsOffFocus();
+            comboBoxLenses.Location = new Point(160, 58);
+            comboBoxLenses.Width = 490;
+            checkBoxHandsOffFocus.Text = "Assume the focus ring stays untouched";
+            checkBoxHandsOffFocus.AutoSize = true;
+            checkBoxHandsOffFocus.Location = new Point(160, 94);
+            var focusTools = new Button { Text = "Focus Tools", AutoSize = true, Location = new Point(160, 128) };
+            focusTools.Click += ShowFocusTools;
+            var help = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(640, 0),
+                Location = new Point(20, 172),
+                Text = "Set the lens switch to AF and the camera to MF. Connect the Sony camera first.\r\n" +
+                    "For the 50-150 mm profile, set 150 mm and pre-focus on a star before connecting the focuser.\r\n" +
+                    "Focus Tools can send manual steps before the focuser connects."
+            };
+            lensFocusTab.Controls.AddRange(new Control[] { checkBoxUsingCameraLens, lensLabel, comboBoxLenses,
+                checkBoxHandsOffFocus, focusTools, help });
+        }
+
         private sealed class DialogOwner : IWin32Window
         {
             public IntPtr Handle { get; private set; }
@@ -68,12 +104,13 @@ namespace ASCOM.SonyMirrorless
             BringToFront();
             Activate();
             DiagnosticLog.Write("SetupDialog shown handle=" + Handle.ToInt64());
-            BeginCameraScan();
+            if (ascomCamera != null) BeginCameraScan();
         }
 
         public SetupDialogForm(Camera ascomCamera)
         {
             InitializeComponent();
+            AddLensFocusTab();
 
             this.ascomCamera = ascomCamera;
 
@@ -82,8 +119,14 @@ namespace ASCOM.SonyMirrorless
             refreshCameras.Click += delegate { BeginCameraScan(); };
             LoadCameraName();
 
+            DriverCommon.ReadProfile();
             // Initialise current values of user settings from the ASCOM Profile
             InitUI();
+            if (ascomCamera == null)
+            {
+                foreach (TabPage tab in new List<TabPage> { selectCameraTab, cameraPersonalityTab, driverSettingsTab, extrasTab })
+                    tabControl1.TabPages.Remove(tab);
+            }
             var jpegHelp = new Label();
             jpegHelp.AutoSize = false;
             jpegHelp.Location = new Point(16, 170);
@@ -94,6 +137,11 @@ namespace ASCOM.SonyMirrorless
 
         private void cmdOK_Click(object sender, EventArgs e) // OK button event handler
         {
+            if (ascomCamera == null)
+            {
+                PersistSettings();
+                return;
+            }
             if (Camera.camera != null && Camera.camera.Connected && (short)comboBoxOutputFormat.SelectedValue != Camera.defaultReadoutMode)
             {
                 MessageBox.Show("Disconnect the camera before changing the image output format.", "Sony Mirrorless");
@@ -116,7 +164,7 @@ namespace ASCOM.SonyMirrorless
                 Camera.cameraNameOverride = automaticCameraName.Checked ? "" : customName;
                 Camera.deviceId = selectedCamera;
             }
-            Camera.tl.Enabled = chkTrace.Checked;
+            if (Camera.tl != null) Camera.tl.Enabled = chkTrace.Checked;
             Camera.defaultReadoutMode = (short)comboBoxOutputFormat.SelectedValue;
             Camera.SaveRawImageData = checkBoxEnableSaveLocation.Checked;
             Camera.SaveRawImageFolder = textBoxSaveLocation.Text;
@@ -128,6 +176,15 @@ namespace ASCOM.SonyMirrorless
             Camera.BulbModeEnable = checkBoxBulbMode.Checked;
             Camera.BulbModeTime = short.Parse(textBoxBulbMode.Text.Trim());
             Camera.AllowISOAdjust = checkBoxAllowISOAdjust.Checked;
+            PersistSettings();
+        }
+
+        internal void PersistSettings()
+        {
+            DriverCommon.Settings.UsingCameraLens = checkBoxUsingCameraLens.Checked;
+            DriverCommon.Settings.LensId = ((Lens)comboBoxLenses.SelectedItem)?.Id ?? "";
+            DriverCommon.Settings.HandsOffFocus = checkBoxHandsOffFocus.Checked;
+            DriverCommon.WriteProfile();
         }
 
         private void cmdCancel_Click(object sender, EventArgs e) // Cancel button event handler
@@ -227,7 +284,24 @@ namespace ASCOM.SonyMirrorless
         private void InitUI()
         {
             InInit = true;
-            chkTrace.Checked = Camera.tl.Enabled;
+            checkBoxUsingCameraLens.Checked = DriverCommon.Settings.UsingCameraLens;
+            comboBoxLenses.Enabled = DriverCommon.Settings.UsingCameraLens;
+            LensEnumerator lensEnumerator = new LensEnumerator();
+
+            foreach (Lens lens in lensEnumerator.Lenses)
+            {
+                int id = comboBoxLenses.Items.Add(lens);
+
+                if (lens.Id == DriverCommon.Settings.LensId)
+                {
+                    comboBoxLenses.SelectedIndex = id;
+                }
+            }
+
+            checkBoxHandsOffFocus.Checked = DriverCommon.Settings.HandsOffFocus;
+            UpdateHandsOffFocus();
+
+            chkTrace.Checked = Camera.tl != null && Camera.tl.Enabled;
             checkBoxEnableSaveLocation.Checked = Camera.SaveRawImageData;
             textBoxSaveLocation.Enabled = Camera.SaveRawImageData;
             textBoxSaveLocation.Text = Camera.SaveRawImageFolder;
@@ -484,22 +558,23 @@ namespace ASCOM.SonyMirrorless
             }
         }
 
-        /*        private void tabControl1_Deselecting(object sender, TabControlCancelEventArgs e)
-                {
-                    if (tabControl1.SelectedTab == cameraInfoTab) // Index == 3)
-                    {
-                        // Stop the timer
-                        timer1.Stop();
-                    }
-                }
+        private void checkBoxUsingCameraLens_CheckedChanged(object sender, EventArgs e)
+        {
+            comboBoxLenses.Enabled = checkBoxUsingCameraLens.Checked;
+            UpdateHandsOffFocus();
+        }
 
-                private void tabControl1_Selecting(object sender, TabControlCancelEventArgs e)
-                {
-                    if (tabControl1.SelectedTab == cameraInfoTab) // Index == 3)
-                    {
-                        // Stop the timer
-                        timer1.Start();
-                    }
-                }*/
+        private void UpdateHandsOffFocus()
+        {
+            var lens = (Lens)comboBoxLenses.SelectedItem;
+            checkBoxHandsOffFocus.Enabled = checkBoxUsingCameraLens.Checked &&
+                lens != null && lens.Id != DriverCommon.Sony50150NearInfinity;
+        }
+
+        private void ShowFocusTools(object sender, EventArgs e)
+        {
+            using (var tools = new FocusTools())
+                tools.ShowDialog(this);
+        }
     }
 }

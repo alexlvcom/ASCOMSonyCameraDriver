@@ -11,9 +11,10 @@ $log = Join-Path $history 'latest-install.log'
 $errorFile = Join-Path $history 'latest-error.txt'
 '' | Set-Content -LiteralPath $errorFile
 Start-Transcript -Path $log -Force | Out-Null
-function Invoke-RegAsm([string]$dll) {
+function Invoke-RegAsm([string]$dll, [switch]$Unregister) {
+    $operation = if ($Unregister) { '/unregister' } else { '/codebase' }
     foreach ($arch in @('Framework','Framework64')) {
-        & "$env:WINDIR\Microsoft.NET\$arch\v4.0.30319\RegAsm.exe" $dll /codebase /nologo
+        & "$env:WINDIR\Microsoft.NET\$arch\v4.0.30319\RegAsm.exe" $dll $operation /nologo
         if ($LASTEXITCODE) { throw "ASCOM COM registration failed: $arch" }
     }
 }
@@ -31,11 +32,16 @@ try {
     $dest = Join-Path $env:CommonProgramW6432 'ASCOM\Camera'
     $driver = Join-Path $dest 'ASCOM.SonyMirrorless.Camera.dll'
     $profileKey = 'HKLM\SOFTWARE\WOW6432Node\ASCOM\Camera Drivers\ASCOM.SonyMirrorless.Camera'
+    $focusProfileKey = 'HKLM\SOFTWARE\WOW6432Node\ASCOM\Focuser Drivers\ASCOM.SonyMirrorless.Focuser'
     if ($RestoreBackup) {
         $manifest = Get-Content "$RestoreBackup\files.json" -Raw | ConvertFrom-Json
+        if ((Test-Path $driver) -and [Reflection.AssemblyName]::GetAssemblyName($driver).Version -ge [version]'7.0.0.2') {
+            Invoke-RegAsm $driver -Unregister
+        }
         Restore-Files $manifest
         if (Test-Path $driver) { Invoke-RegAsm $driver }
         if (Test-Path "$RestoreBackup\profile.reg") { & reg.exe import "$RestoreBackup\profile.reg"; if ($LASTEXITCODE) { throw 'Profile rollback failed.' } }
+        if (Test-Path "$RestoreBackup\focus-profile.reg") { & reg.exe import "$RestoreBackup\focus-profile.reg"; if ($LASTEXITCODE) { throw 'Focuser profile rollback failed.' } }
         'Rollback complete. Existing capture files and NINA profiles were not changed.'
         exit 0
     }
@@ -79,6 +85,10 @@ try {
         & reg.exe export $profileKey "$backup\profile.reg" /y
         if ($LASTEXITCODE) { throw 'Could not back up ASCOM settings.' }
     }
+    if (Test-Path $focusProfileKey.Replace('HKLM\','HKLM:\')) {
+        & reg.exe export $focusProfileKey "$backup\focus-profile.reg" /y
+        if ($LASTEXITCODE) { throw 'Could not back up focuser settings.' }
+    }
     foreach ($view in @('HKCU\Software\retro.kiwi\SonyMTPCamera.dll','HKLM\SOFTWARE\Classes\CLSID\{33a95fe9-6775-4291-a16c-d6a2f5e4812c}','HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\{33a95fe9-6775-4291-a16c-d6a2f5e4812c}')) {
         $providerPath=$view.Replace('HKLM\','HKLM:\').Replace('HKCU\','HKCU:\')
         if (Test-Path $providerPath) { & reg.exe export $view (Join-Path $backup ('registry-'+[Guid]::NewGuid().ToString('N')+'.reg')) /y | Out-Null }
@@ -105,6 +115,7 @@ try {
         }
         Invoke-RegAsm $driver
         if (Test-Path "$backup\profile.reg") { & reg.exe import "$backup\profile.reg"; if ($LASTEXITCODE) { throw 'Could not restore ASCOM settings.' } }
+        if (Test-Path "$backup\focus-profile.reg") { & reg.exe import "$backup\focus-profile.reg"; if ($LASTEXITCODE) { throw 'Could not restore focuser settings.' } }
         foreach ($entry in $entries) { if ((Get-FileHash -LiteralPath $entry.Source).Hash -ne (Get-FileHash -LiteralPath $entry.Destination).Hash) { throw "Installed file hash mismatch: $($entry.Destination)" } }
         foreach ($system in @('System32','SysWOW64')) {
             & "$env:WINDIR\$system\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PackageRoot 'Verify-Installed.ps1')
@@ -112,14 +123,19 @@ try {
         }
     } catch {
         $failure = $_
+        if ((Test-Path $driver) -and [Reflection.AssemblyName]::GetAssemblyName($driver).Version -ge [version]'7.0.0.2') {
+            try { Invoke-RegAsm $driver -Unregister }
+            catch { Write-Warning $_ }
+        }
         Restore-Files $entries
         if (Test-Path $driver) { Invoke-RegAsm $driver }
         if (Test-Path "$backup\profile.reg") { & reg.exe import "$backup\profile.reg" | Out-Null }
+        if (Test-Path "$backup\focus-profile.reg") { & reg.exe import "$backup\focus-profile.reg" | Out-Null }
         throw $failure
     }
     [pscustomobject]@{Computer=$env:COMPUTERNAME;Version=[Reflection.AssemblyName]::GetAssemblyName($driver).Version.ToString();PluginInstalled=[bool]$InstallPlugin;Backup=$backup;Finished=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content (Join-Path $backup 'result.json')
     "SUCCESS. Backup and rollback: $backup"
-    "SUCCESS. Driver 7.0.0.1. Sony ISO plugin selected: $InstallPlugin"
+    "SUCCESS. Driver 7.0.0.2. Sony ISO plugin selected: $InstallPlugin"
     exit 0
 } catch {
     ($_.Exception.Message + [Environment]::NewLine + $_.InvocationInfo.PositionMessage) | Set-Content -LiteralPath $errorFile -Encoding UTF8

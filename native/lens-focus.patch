@@ -1,0 +1,199 @@
+--- a/SonyMTPCamera/MTPDevice.cpp
++++ b/SonyMTPCamera/MTPDevice.cpp
+@@ -887,10 +887,9 @@
+     // This method returns a message, so we need to ensure it's deleted
+     Message *in = InternalSend(method, out);
+ 
++    const bool success = in && in->IsSuccess();
+     delete in;
+-//    LOGTRACE(L"Out: MTPDevice::Send");
+-
+-    return true;
++    return success;
+ }
+ 
+ Message*
+--- a/SonyMTPCamera/LibUSBKDevice.cpp
++++ b/SonyMTPCamera/LibUSBKDevice.cpp
+@@ -241,9 +241,8 @@
+ bool
+ LibUSBKDevice::Send(Message* out)
+ {
+-    Receive(out);
+-
+-    return true;
++    std::unique_ptr<Message> response(Receive(out));
++    return response && response->IsSuccess();
+ }
+ 
+ Message*
+--- a/SonyMTPCamera/DLL.cpp
++++ b/SonyMTPCamera/DLL.cpp
+@@ -1242,6 +1242,15 @@
+         std::unique_ptr<CameraProperty> v(camera->GetProperty((Property)propertyId));
+ 
+         if (!v) return ERROR_NOT_FOUND; // A missing property must not dereference null.
++        if (propertyId == static_cast<DWORD>(Property::FocusControl))
++        {
++            const auto step = static_cast<INT16>(value);
++            if (step == 0 || step < -7 || step > 7) return ERROR_INVALID_PARAMETER;
++            PropertyValue focusStep(step);
++            SetPropertyTaskParams params(Property::FocusControl, focusStep);
++            SetPropertyTask task(&params);
++            return task.Run(camera) && task.GetResult() ? ERROR_SUCCESS : ERROR_CAN_NOT_COMPLETE;
++        }
+         LOGINFO(L"Property x%04x = %s", propertyId, v->ToString().c_str());
+ 
+         PropertyValue val;
+@@ -1585,7 +1592,7 @@
+     {
+         Locker lock(camera);
+ 
+-        if (camera->GetFocusLimit() == 0)
++        if (camera->GetFocusLimit() == 0 || *focusPosition > camera->GetFocusLimit())
+         {
+             throw CameraException(L"Focus not configured");
+         }
+@@ -1713,7 +1720,8 @@
+             return ERROR_NOT_FOUND;
+         }
+ 
+-        camera->SetFocusSteps(steps, sleeps, handsOff ? true : false);
++        Locker lock(camera);
++        camera->SetFocusSteps(steps, sleeps, handsOff != 0);
+         //#ifdef DEBUG
+         LOGTRACE(L"Out: SetAttachedLens(...) success");
+         //#endif
+--- a/SonyMTPCamera/SonyCamera.cpp
++++ b/SonyMTPCamera/SonyCamera.cpp
+@@ -280,6 +280,7 @@
+     {
+         MoveFocus(maxStepSize);
+     }
++    m_currentFocusPosition = GetFocusLimit();
+ }
+ 
+ UINT16
+@@ -299,7 +300,7 @@
+     m_lastFocusPosition = m_currentFocusPosition;
+     m_lastFocusDiff = abs(m_currentFocusPosition - focusPosition);
+ 
+-    if (abs(m_currentFocusPosition - focusPosition) <= m_focusSteps.begin()->second)
++    if (abs(m_currentFocusPosition - focusPosition) < m_focusSteps.begin()->second)
+     {
+         LOGTRACE(L"Not altering focus, we're as close as we can get @ %d vs desired %d", m_currentFocusPosition, focusPosition);
+ 
+@@ -367,6 +368,10 @@
+ 
+     m_focusSteps.clear();
+     m_focusSleeps.clear();
++    m_focusLimit = 0;
++    m_currentFocusPosition = -1;
++    m_lastFocusPosition = 0;
++    m_lastFocusDiff = 0;
+ 
+     std::vector<double> deviceSteps;
+     std::vector<std::wstring> deviceSleeps;
+@@ -390,6 +395,15 @@
+         deviceSleeps.push_back(s);
+     }
+ 
++    if (deviceSteps.empty() || deviceSteps.size() > 7 || deviceSteps.front() < 1 || deviceSteps.front() > INT16_MAX)
++        throw CameraException(L"Invalid lens focus calibration");
++
++    for (double count : deviceSteps)
++    {
++        if (!std::isfinite(count) || count < 0.1 || count > deviceSteps.front())
++            throw CameraException(L"Invalid lens focus step count");
++    }
++
+     if (!deviceSteps.empty())
+     {
+ //        UINT16 index = 1;
+@@ -399,12 +413,12 @@
+         {
+             double st = deviceSteps[index - 1];
+             double v = (double)m_focusLimit / st;// *it;
+-            m_focusSteps[index] = (UINT16)v;
++            m_focusSteps[index] = (UINT16)min(v, (double)m_focusLimit);
+ 
+             // Now try to calculate the appropriate sleep for this step size
+             std::wstring sl = deviceSleeps[index <= deviceSleeps.size() ? index - 1 : deviceSleeps.size() - 1];
+ 
+-            if (*sl.begin() == L'*')
++            if (!sl.empty() && sl.front() == L'*')
+             {
+                 // It's a multiplier
+                 m_focusSleeps[index] = index * _wtoi(sl.substr(1).c_str());
+@@ -432,41 +446,23 @@
+ 
+     LOGTRACE(L"Moving focus by %d (current = %d, step_size = %d).. ", step, m_currentFocusPosition, diff);
+ 
+-    PropertyValue pv(step);
+-//    SetProperty(Property::FocusControl, &pv);
+-
+-    SetPropertyTaskParams params(Property::FocusControl, pv);
+-    SetPropertyTask task(&params);
+-
+-    task.Run(this);
+-
+-    //if (abs(step) == m_focusSteps.rbegin()->first)
+-    //{
+-    //    m_currentFocusPosition = step < 0 ? 0 : GetFocusLimit();
+-    //}
+-    //else
+-    //{
+-        if (step < 0)
+-        {
+-            m_currentFocusPosition -= diff;
+-        }
+-        else
+-        {
+-            m_currentFocusPosition += diff;
+-        }
+-
+-        if (m_currentFocusPosition < 0)
+-        {
+-            m_currentFocusPosition = 0;
+-        }
+-
+-        if (m_currentFocusPosition > GetFocusLimit())
+-        {
+-            m_currentFocusPosition = GetFocusLimit();
+-        }
+-//    }
+-
+-    LOGTRACE(L" new position = %d\n", m_currentFocusPosition);
++    PropertyValue value(step);
++    try
++    {
++        SetPropertyTaskParams params(Property::FocusControl, value);
++        SetPropertyTask task(&params);
++        if (!task.Run(this) || !task.GetResult())
++            throw CameraException(L"The camera rejected a manual focus step");
++    }
++    catch (CameraException&)
++    {
++        m_currentFocusPosition = -1;
++        throw;
++    }
++
++    const int nextPosition = m_currentFocusPosition + (step < 0 ? -diff : diff);
++    m_currentFocusPosition = static_cast<INT16>(max(0, min(nextPosition, (int)GetFocusLimit())));
++    LOGTRACE(L"New estimated focus position = %d", m_currentFocusPosition);
+ 
+     Sleep(m_focusSleeps[abs(step)]);
+ }
+\ No newline at end of file
+--- a/SonyMTPCamera/CameraWorkerFunctions.cpp
++++ b/SonyMTPCamera/CameraWorkerFunctions.cpp
+@@ -63,7 +63,8 @@
+ setProperty(CameraTaskInfo& info)
+ {
+     SetPropertyTaskParams* params = (SetPropertyTaskParams*)info.pTask->GetParam1();
+-    info.pCamera->SetProperty(params->id, &params->value);
++    if (info.pCamera->SetProperty(params->id, &params->value))
++        info.pTask->SetResult(reinterpret_cast<void*>(1));
+ 
+     return StateResult::Success;
+ }
