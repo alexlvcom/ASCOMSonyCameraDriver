@@ -35,14 +35,19 @@
             this.groupBoxEstimatedFocus = new System.Windows.Forms.GroupBox();
             this.buttonSet = new System.Windows.Forms.Button();
             this.labelFocusPosition = new System.Windows.Forms.Label();
-            this.buttonLearn = new System.Windows.Forms.Button();
             this.editFocusPosition = new System.Windows.Forms.NumericUpDown();
+            this.labelUsbStepSize = new System.Windows.Forms.Label();
+            this.usbStepSize = new System.Windows.Forms.NumericUpDown();
+            this.buttonNear = new System.Windows.Forms.Button();
+            this.buttonFar = new System.Windows.Forms.Button();
+            this.focusStatus = new System.Windows.Forms.Label();
             this.toolTip1 = new System.Windows.Forms.ToolTip(this.components);
             this.focusPosition = new ASCOM.SonyMirrorless.FocusPosition();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBoxMAcro)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox2)).BeginInit();
             this.groupBoxEstimatedFocus.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.editFocusPosition)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.usbStepSize)).BeginInit();
             this.SuspendLayout();
             //
             // linkLabelFlatiron
@@ -111,23 +116,57 @@
             this.labelFocusPosition.TabIndex = 8;
             this.labelFocusPosition.Text = "Focuser Position";
             //
-            // buttonLearn
-            //
-            this.buttonLearn.Location = new System.Drawing.Point(672, 190);
-            this.buttonLearn.Name = "buttonLearn";
-            this.buttonLearn.Size = new System.Drawing.Size(116, 48);
-            this.buttonLearn.TabIndex = 6;
-            this.buttonLearn.Text = "Learn";
-            this.toolTip1.SetToolTip(this.buttonLearn, "Learn (or Relearn) lens attached to camera. (requires camera or lens to be in con" +
-        "nected state)");
-            this.buttonLearn.UseVisualStyleBackColor = true;
-            //
             // editFocusPosition
             //
             this.editFocusPosition.Location = new System.Drawing.Point(191, 200);
             this.editFocusPosition.Name = "editFocusPosition";
             this.editFocusPosition.Size = new System.Drawing.Size(120, 31);
             this.editFocusPosition.TabIndex = 11;
+            //
+            // labelUsbStepSize
+            //
+            this.labelUsbStepSize.AutoSize = true;
+            this.labelUsbStepSize.Location = new System.Drawing.Point(12, 267);
+            this.labelUsbStepSize.Name = "labelUsbStepSize";
+            this.labelUsbStepSize.TabIndex = 12;
+            this.labelUsbStepSize.Text = "USB step size (1–7)";
+            //
+            // usbStepSize
+            //
+            this.usbStepSize.AccessibleName = "USB step size, 1 to 7";
+            this.usbStepSize.Location = new System.Drawing.Point(220, 264);
+            this.usbStepSize.Maximum = 7;
+            this.usbStepSize.Minimum = 1;
+            this.usbStepSize.Name = "usbStepSize";
+            this.usbStepSize.ReadOnly = true;
+            this.usbStepSize.Size = new System.Drawing.Size(100, 31);
+            this.usbStepSize.TabIndex = 13;
+            this.usbStepSize.Value = 1;
+            //
+            // buttonNear
+            //
+            this.buttonNear.Location = new System.Drawing.Point(338, 254);
+            this.buttonNear.Name = "buttonNear";
+            this.buttonNear.Size = new System.Drawing.Size(110, 48);
+            this.buttonNear.TabIndex = 14;
+            this.buttonNear.Text = "Near";
+            this.buttonNear.UseVisualStyleBackColor = true;
+            //
+            // buttonFar
+            //
+            this.buttonFar.Location = new System.Drawing.Point(460, 254);
+            this.buttonFar.Name = "buttonFar";
+            this.buttonFar.Size = new System.Drawing.Size(110, 48);
+            this.buttonFar.TabIndex = 15;
+            this.buttonFar.Text = "Far";
+            this.buttonFar.UseVisualStyleBackColor = true;
+            //
+            // focusStatus
+            //
+            this.focusStatus.Location = new System.Drawing.Point(12, 318);
+            this.focusStatus.Name = "focusStatus";
+            this.focusStatus.Size = new System.Drawing.Size(776, 62);
+            this.focusStatus.TabIndex = 16;
             //
             // focusPosition
             //
@@ -144,9 +183,13 @@
             //
             this.AutoScaleDimensions = new System.Drawing.SizeF(12F, 25F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(800, 254);
+            this.ClientSize = new System.Drawing.Size(800, 392);
+            this.Controls.Add(this.focusStatus);
+            this.Controls.Add(this.buttonFar);
+            this.Controls.Add(this.buttonNear);
+            this.Controls.Add(this.usbStepSize);
+            this.Controls.Add(this.labelUsbStepSize);
             this.Controls.Add(this.editFocusPosition);
-            this.Controls.Add(this.buttonLearn);
             this.Controls.Add(this.groupBoxEstimatedFocus);
             this.Controls.Add(this.buttonSet);
             this.Controls.Add(this.labelFocusPosition);
@@ -156,12 +199,13 @@
             this.Name = "FocusTools";
             this.SizeGripStyle = System.Windows.Forms.SizeGripStyle.Hide;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            this.Text = "FocusTools";
+            this.Text = "Focus Tools";
             ((System.ComponentModel.ISupportInitialize)(this.pictureBoxMAcro)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox2)).EndInit();
             this.groupBoxEstimatedFocus.ResumeLayout(false);
             this.groupBoxEstimatedFocus.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.editFocusPosition)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.usbStepSize)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -174,10 +218,14 @@
         private System.Windows.Forms.PictureBox pictureBoxMAcro;
         private System.Windows.Forms.PictureBox pictureBox2;
         private System.Windows.Forms.GroupBox groupBoxEstimatedFocus;
-        private System.Windows.Forms.Button buttonLearn;
         private System.Windows.Forms.Label labelFocusPosition;
         private System.Windows.Forms.Button buttonSet;
         private System.Windows.Forms.NumericUpDown editFocusPosition;
+        private System.Windows.Forms.Label labelUsbStepSize;
+        private System.Windows.Forms.NumericUpDown usbStepSize;
+        private System.Windows.Forms.Button buttonNear;
+        private System.Windows.Forms.Button buttonFar;
+        private System.Windows.Forms.Label focusStatus;
         private System.Windows.Forms.ToolTip toolTip1;
     }
 }

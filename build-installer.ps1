@@ -1,6 +1,6 @@
 param([string]$NativeDirectory = (Join-Path $env:LOCALAPPDATA 'SonyDriverBuild\NativeFastUsb'))
 $ErrorActionPreference = 'Stop'
-$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.3'
+$output = Join-Path $PSScriptRoot 'build\SonyMirrorless-7.0.0.5'
 $package = Join-Path $output 'package'
 $payload = Join-Path $package 'payload'
 $native = $NativeDirectory
@@ -22,7 +22,7 @@ Copy-Item "$PSScriptRoot\ASCOMSonyCameraDriver\License Info.txt" "$payload\licen
 $source = Get-Content "$native\source-path.txt"
 Copy-Item "$source\LICENSE" "$payload\licenses\SonyCamera-GPL3.txt" -Force
 @'
-Sony Mirrorless 7.0.0.3 / Sony ISO plugin 1.3.1
+Sony Mirrorless 7.0.0.5 / Sony ISO plugin 1.3.1
 
 Close N.I.N.A. and other ASCOM camera clients before setup.
 Requires Windows x64, ASCOM Platform 6.4+, the original Sony Mirrorless driver,
@@ -53,7 +53,7 @@ Setup lists the cameras from its most recent scan. Use Refresh after swapping ca
 Use Sony Mirrorless Setup > Lens Focus to choose the lens profile. Set the lens
 switch to AF and the camera to MF. For a near-infinity profile, pre-focus on a
 star, then connect the Sony camera before connecting Sony Lens Focuser in N.I.N.A.
-Indoor USB focus movement was verified. Star-field autofocus still needs testing.
+Star HFR autofocus completed in N.I.N.A. with the A7 IV and FE 400 mm F4.5.
 The installer preserves the current Windows USB driver. The optional libusbK
 transport uses the separate Sony USB driver from Camera Remote SDK 2.02.
 Native code can also use the Microsoft WPD driver.
@@ -91,7 +91,7 @@ try {
     } finally { $writer.Dispose() }
 } finally { $archive.Dispose() }
 Move-Item -LiteralPath $temporaryArchive -Destination $archivePath -Force
-& { foreach ($asset in @('SonyMirrorless-7.0.0.3-Setup.exe', 'SonyISO-1.3.1-NINA3.2.zip', $nativeSourceAsset, 'INSTALL.txt')) {
+& { foreach ($asset in @('SonyMirrorless-7.0.0.5-Setup.exe', 'SonyISO-1.3.1-NINA3.2.zip', $nativeSourceAsset, 'INSTALL.txt')) {
     $hash = (Get-FileHash -LiteralPath (Join-Path $output $asset)).Hash
     "$hash  $asset"
 } } | Set-Content "$output\SHA256SUMS.txt"

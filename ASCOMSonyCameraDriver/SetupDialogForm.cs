@@ -23,6 +23,7 @@ namespace ASCOM.SonyMirrorless
         private readonly Button refreshCameras = new Button();
         private readonly Label cameraScanStatus = new Label();
 
+        private readonly ComboBox dialogTheme = new ComboBox();
         private readonly TabPage lensFocusTab = new TabPage("Lens Focus");
         private readonly CheckBox checkBoxUsingCameraLens = new CheckBox();
         private readonly ComboBox comboBoxLenses = new ComboBox();
@@ -133,6 +134,18 @@ namespace ASCOM.SonyMirrorless
             jpegHelp.Size = new Size(cameraPersonalityTab.ClientSize.Width - 32, 110);
             jpegHelp.Text = "In N.I.N.A.: select JPEG / HEIF for snapshots and RAW for sequences.\r\nThe driver switches the camera format and restores it after download.\r\nUse JPEG or HEIF size L. Preview pixels are scaled to the RAW numeric range.";
             cameraPersonalityTab.Controls.Add(jpegHelp);
+            var appearance = new TabPage("Appearance");
+            var themeLabel = new Label { Text = "Theme", AutoSize = true, Location = new Point(20, 24) };
+            dialogTheme.DropDownStyle = ComboBoxStyle.DropDownList;
+            dialogTheme.AccessibleName = themeLabel.Text;
+            dialogTheme.Location = new Point(160, 20);
+            dialogTheme.Width = 220;
+            dialogTheme.Items.AddRange(new[] { "System", "Light", "Dark" });
+            dialogTheme.SelectedIndex = Math.Max(0, dialogTheme.Items.IndexOf(DialogInteraction.LoadTheme()));
+            appearance.Controls.AddRange(new Control[] { themeLabel, dialogTheme });
+            tabControl1.TabPages.Add(appearance);
+            var applyTheme = DialogInteraction.Apply(this);
+            dialogTheme.SelectedIndexChanged += delegate { applyTheme((string)dialogTheme.SelectedItem); };
         }
 
         private void cmdOK_Click(object sender, EventArgs e) // OK button event handler
@@ -181,6 +194,7 @@ namespace ASCOM.SonyMirrorless
 
         internal void PersistSettings()
         {
+            DialogInteraction.SaveTheme((string)dialogTheme.SelectedItem ?? "System");
             DriverCommon.Settings.UsingCameraLens = checkBoxUsingCameraLens.Checked;
             DriverCommon.Settings.LensId = ((Lens)comboBoxLenses.SelectedItem)?.Id ?? "";
             DriverCommon.Settings.HandsOffFocus = checkBoxHandsOffFocus.Checked;

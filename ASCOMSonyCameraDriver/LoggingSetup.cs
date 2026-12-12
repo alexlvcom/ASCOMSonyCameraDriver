@@ -14,6 +14,7 @@ namespace ASCOM.SonyMirrorless
         public LoggingSetup()
         {
             InitializeComponent();
+            DialogInteraction.Apply(this);
         }
     }
 }

@@ -363,7 +363,9 @@ namespace ASCOM.SonyMirrorless
 
         private const uint FocusModeProperty = 0x500a;
         private const uint FocusControlProperty = 0xd2d1;
-        private const int NearInfinityHalfRange = 64;
+        // This is a relative coordinate window. Its bounds do not represent lens stops.
+        private const int NearInfinityHalfRange = 256;
+        private const int NearInfinityMaxIncrement = 128;
         private bool nearInfinityFocus;
         private int? nearInfinityPosition;
 
@@ -398,6 +400,8 @@ namespace ASCOM.SonyMirrorless
 
         public int GetFocusLimit() => nearInfinityFocus ? 2 * NearInfinityHalfRange : (int)GetFocusLimit(m_handle);
 
+        public int GetFocusMaxIncrement() => nearInfinityFocus ? NearInfinityMaxIncrement : GetFocusLimit();
+
         public int GetFocus()
         {
             int position = nearInfinityFocus ? nearInfinityPosition ?? -1 : (int)GetFocusPosition(m_handle);
@@ -415,6 +419,9 @@ namespace ASCOM.SonyMirrorless
             if (nearInfinityFocus)
             {
                 int remaining = position - GetFocus();
+                if (Math.Abs(remaining) > NearInfinityMaxIncrement)
+                    throw new ASCOM.InvalidValueException("Position", position.ToString(),
+                        "within " + NearInfinityMaxIncrement + " steps of the current position");
                 int direction = Math.Sign(remaining);
                 try
                 {

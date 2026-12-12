@@ -1,10 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 
 namespace ASCOM.SonyMirrorless
@@ -16,35 +10,23 @@ namespace ASCOM.SonyMirrorless
             InitializeComponent();
 
             InitUI();
+            DialogInteraction.Apply(this);
         }
 
         private void InitUI()
         {
-            buttonLearn.Visible = false;
-            ClientSize = new Size(ClientSize.Width, ClientSize.Height + 120);
-            var label = new Label { Text = "USB step size", Location = new Point(12, 270), AutoSize = true };
-            var stepSize = new NumericUpDown
-            {
-                Location = new Point(155, 267), Width = 75, Minimum = 1, Maximum = 7, Value = 1,
-                AccessibleName = "USB step size"
-            };
-            var near = new Button { Text = "Near", Location = new Point(250, 262), AutoSize = true };
-            var far = new Button { Text = "Far", Location = new Point(365, 262), AutoSize = true };
-            var status = new Label
-            {
-                Text = DriverCommon.CameraConnected ? "Watch the focus scale on the camera." : "Connect the Sony camera first.",
-                Location = new Point(12, 318), AutoSize = true
-            };
-            near.Enabled = far.Enabled = DriverCommon.CameraConnected && DriverCommon.Camera.GetFocusLimit() == 0;
-            if (DriverCommon.CameraConnected && !near.Enabled)
-                status.Text = "Reconnect the camera to test raw steps without a calibrated position.";
-            near.Click += (_, __) => MoveStep(-(int)stepSize.Value, status);
-            far.Click += (_, __) => MoveStep((int)stepSize.Value, status);
-            Controls.AddRange(new Control[] { label, stepSize, near, far, status });
+            bool cameraConnected = DriverCommon.CameraConnected;
+            bool rawStepsAvailable = cameraConnected && DriverCommon.Camera.GetFocusLimit() == 0;
+            usbStepSize.Enabled = buttonNear.Enabled = buttonFar.Enabled = rawStepsAvailable;
+            focusStatus.Text = !cameraConnected ? "Connect the Sony camera first."
+                : rawStepsAvailable ? "Watch the focus scale on the camera."
+                : "Use Focuser Position and Set. To use USB steps again, disconnect the focuser and reconnect only the camera.";
+            buttonNear.Click += (_, __) => MoveStep(-(int)usbStepSize.Value);
+            buttonFar.Click += (_, __) => MoveStep((int)usbStepSize.Value);
             UpdateFocusPositionInfo();
         }
 
-        private void MoveStep(int step, Label status)
+        private void MoveStep(int step)
         {
             try
             {
@@ -54,11 +36,11 @@ namespace ASCOM.SonyMirrorless
                         throw new ASCOM.InvalidOperationException("Connect the Sony camera without the focuser before testing raw steps.");
                     DriverCommon.Camera.StepFocus(step);
                 }
-                status.Text = "Camera accepted step " + step + ". Check the focus scale.";
+                focusStatus.Text = "Camera accepted step " + step + ". Check the focus scale.";
             }
             catch (Exception ex)
             {
-                status.Text = ex.Message;
+                focusStatus.Text = ex.Message;
             }
         }
 
