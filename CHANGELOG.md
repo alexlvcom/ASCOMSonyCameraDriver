@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.0.5 — 2026-12-12
+
+- Add Light, Dark, and System styling to the driver dialogs, with stable text-field backgrounds.
+
+- Expand the near-infinity position range to 0–512 with a starting position of 256. Keep individual moves limited to 128 fine USB steps.
+- Keep the USB step controls visible at different Windows display scales and limit the USB step selector to 1–7.
+
 ## 7.0.0.3 — 2026-12-06
 
 - Add the upstream **Sony Lens Focuser** ASCOM driver and **Lens Focus** setup tab. **Focus Tools** can send individual USB steps before a focuser is connected.

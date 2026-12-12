@@ -277,7 +277,7 @@ namespace ASCOM.SonyMirrorless
                 using (new Camera.SerializedAccess(null, "Focus limit"))
                 {
                     CheckConnected("Focus limit");
-                    return connectedCamera.GetFocusLimit();
+                    return connectedCamera.GetFocusMaxIncrement();
                 }
             }
         }
